@@ -1,9 +1,9 @@
 --[[
-    AGONY HUB (LocalScript -> StarterPlayerScripts)
-    Тёмно-фиолетовая тема
-    Фичи: Fly, Fling, Noclip, ESP, Tracers, Speed, InfJump, TFling, Anti-Fling,
-          Aimbot (mouse move, always-on, head, smooth/FOV/center dot),
-          Trigger Bot, Stretch Res (3:4 по умолчанию)
+    AGONY HUB v16 (LocalScript -> StarterPlayerScripts)
+    + Наводка на NPC (модели с Humanoid в workspace)
+    Auto Reload убран, Trigger Bot на месте
+    Silent Aim + красная обводка + LOS + Auto Shoot ПКМ->ЛКМ
+    ТЕМА: ЧЁРНЫЙ ФОН + ЧЁРНАЯ ОБВОДКА
 ]]
 
 local Players = game:GetService("Players")
@@ -12,7 +12,6 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 local ContextActionService = game:GetService("ContextActionService")
-local GuiService = game:GetService("GuiService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local player = Players.LocalPlayer
@@ -21,8 +20,6 @@ local player = Players.LocalPlayer
 local flying = false
 local flySpeed = 60
 local noclipOn = false
-local flingOn = false
-local flingTouchConn = nil
 local speedHackOn = false
 local infJumpOn = false
 
@@ -37,87 +34,134 @@ local TOUCH_BOOST = 3000
 local targetFlingOn = false
 local targetFlingPlayer = nil
 
--- Aimbot (always-on, head only, mouse move)
-local AIM = {
-    Enabled = false,
-    Smooth = 6,
-    FOV = 180,
-    Mode = "Nearest",
-    Circle = true,
-    MaxDist = 2000,
-    Target = nil,
+-- Aimbot
+local aimbotOn = false
+local AIMBOT_KEY = Enum.KeyCode.U
+local AIMBOT_FOV = 180
+local AIMBOT_SMOOTH = 0.1
+local AIMBOT_MAX_DIST = 1000
+local aimbotTarget = nil
+local AIMBOT_IGNORE = {
+    ["andrey98877"] = true,
 }
+local RIVALS_HEAD = "HitboxHead"
+local RIVALS_BODY = "HitboxBody"
+local SHOW_FOV_CIRCLE = true
+
+-- NPC
+local AIM_AT_NPC = true
+local NPC_CACHE = {}
+local NPC_SCAN_INTERVAL = 1.0
+local npcScanTimer = 0
+
+-- Silent Aim
+local silentAimOn = false
+local SILENT_KEY = Enum.KeyCode.Y
+local SILENT_FOV = 250
+local SILENT_MAX_DIST = 1500
+local silentTarget = nil
+local silentHighlight = nil
+local silentHookStatus = "not installed"
 
 -- Trigger Bot
-local TRIG = {
-    Enabled = false,
-    FOV = 40,
-    Delay = 0,
-    Hold = false,
-    MaxDist = 2000,
-    Holding = false,
-    LastFire = 0,
-}
+local triggerBotOn = false
+local TRIGGER_KEY = Enum.KeyCode.G
+local TRIGGER_DELAY = 0.06
+local triggerTimer = 0
+local triggerTarget = nil
 
--- Stretch Res
-local STRETCH = {
-    Enabled = false,
-    Ratio = "3:4",
-}
+-- Авто-стрельба
+local AUTO_SHOOT = true
+local AUTO_SHOOT_AIM_BUTTON = Enum.UserInputType.MouseButton2
+local AUTO_SHOOT_FIRE_BUTTON = Enum.UserInputType.MouseButton1
+local AUTO_SHOOT_DELAY = 0.08
+local AUTO_SHOOT_CHECK_LOS = true
+local AUTO_SHOOT_LOS_FROM_CAMERA = true
+local autoShootStage = 0
+local autoShootTimer = 0
+local autoShootTarget = nil
+
+-- Tornado
+local tornadoOn = false
+local tornadoParts = {}
+local tornadoOrigin = nil
+local tornadoRadius = 25
+local tornadoHeight = 50
+local tornadoSpeed = 2.2
+local tornadoSpin = 120
+local tornadoMaxParts = 80
+local tornadoGrounded = {}
 
 -- Anti-Fling
 local Anti = {
     AntiFling = true,
-    Revenge = true,
     ESP = true,
     Tracers = true,
-    Attempts = true,
     MaxVelocity = 150,
     DetectionRange = 30,
-    FlingPower = 100000,
     Cooldown = false,
     SafePos = nil,
     LastAttacker = nil,
     Highlights = {},
     TracerFrames = {},
-    Labels = {},
     FlingerMark = {},
-    AttemptCount = {},
     VelHistory = {},
     Scores = {},
 }
 
 -- Binds
 local BINDS = {
-    Fly = "P", Fling = "K", Noclip = "N",
-    Speed = "J", TFling = "U", InfJump = "H",
+    Fly = "P", Noclip = "N", Speed = "J",
+    TFling = "U", InfJump = "H", Tornado = "T",
 }
 
 -- ============ CONFIG ============
-local CFG_FILE = "hub_config.json"
+local CFG_FILE = "agony_config.json"
 
 local function saveCfg()
     pcall(function()
+        local ignore = {}
+        for k, v in pairs(AIMBOT_IGNORE) do
+            if v then ignore[#ignore + 1] = k end
+        end
         writefile(CFG_FILE, HttpService:JSONEncode({
             binds = BINDS,
             flySpeed = flySpeed,
             wsMult = SPEED_MULT,
-            aim = {
-                Enabled = AIM.Enabled, Smooth = AIM.Smooth, FOV = AIM.FOV,
-                Mode = AIM.Mode, Circle = AIM.Circle, MaxDist = AIM.MaxDist,
+            aimbot = {
+                fov = AIMBOT_FOV,
+                smooth = AIMBOT_SMOOTH,
+                maxDist = AIMBOT_MAX_DIST,
+                ignore = ignore,
+                showCircle = SHOW_FOV_CIRCLE,
+                aimAtNPC = AIM_AT_NPC,
+                autoShoot = AUTO_SHOOT,
+                autoAimButton = AUTO_SHOOT_AIM_BUTTON.Name,
+                autoFireButton = AUTO_SHOOT_FIRE_BUTTON.Name,
+                autoDelay = AUTO_SHOOT_DELAY,
+                autoLOS = AUTO_SHOOT_CHECK_LOS,
+                autoLOSCamera = AUTO_SHOOT_LOS_FROM_CAMERA,
             },
-            trig = {
-                Enabled = TRIG.Enabled, FOV = TRIG.FOV, Delay = TRIG.Delay,
-                Hold = TRIG.Hold, MaxDist = TRIG.MaxDist,
+            silent = {
+                fov = SILENT_FOV,
+                maxDist = SILENT_MAX_DIST,
             },
-            stretch = {
-                Enabled = STRETCH.Enabled, Ratio = STRETCH.Ratio,
+            trigger = {
+                delay = TRIGGER_DELAY,
+            },
+            tornado = {
+                radius = tornadoRadius,
+                height = tornadoHeight,
+                speed = tornadoSpeed,
+                spin = tornadoSpin,
+                maxParts = tornadoMaxParts,
             },
             states = {
-                Fly = flying, Fling = flingOn, Noclip = noclipOn,
+                Fly = flying, Noclip = noclipOn,
                 Speed = speedHackOn, InfJump = infJumpOn,
-                Anti = Anti.AntiFling, Revenge = Anti.Revenge,
-                ESP = Anti.ESP, Tracers = Anti.Tracers, Counter = Anti.Attempts,
+                Tornado = tornadoOn, Aimbot = aimbotOn,
+                SilentAim = silentAimOn, TriggerBot = triggerBotOn,
+                Anti = Anti.AntiFling, ESP = Anti.ESP, Tracers = Anti.Tracers,
             },
         }))
     end)
@@ -137,27 +181,49 @@ local function loadCfg()
         end
         if type(data.flySpeed) == "number" then flySpeed = math.clamp(math.floor(data.flySpeed), 1, 500) end
         if type(data.wsMult) == "number" then SPEED_MULT = math.clamp(data.wsMult, 1, 100) end
-        if type(data.aim) == "table" then
-            local a = data.aim
-            if type(a.Enabled) == "boolean" then AIM.Enabled = a.Enabled end
-            if type(a.Smooth) == "number" then AIM.Smooth = math.clamp(math.floor(a.Smooth), 1, 50) end
-            if type(a.FOV) == "number" then AIM.FOV = math.clamp(math.floor(a.FOV), 20, 1000) end
-            if a.Mode == "Nearest" or a.Mode == "Aim" or a.Mode == "LowHP" then AIM.Mode = a.Mode end
-            if type(a.Circle) == "boolean" then AIM.Circle = a.Circle end
-            if type(a.MaxDist) == "number" then AIM.MaxDist = math.clamp(math.floor(a.MaxDist), 10, 10000) end
+        if type(data.aimbot) == "table" then
+            local a = data.aimbot
+            if type(a.fov) == "number" then AIMBOT_FOV = math.clamp(a.fov, 20, 400) end
+            if type(a.smooth) == "number" then AIMBOT_SMOOTH = math.clamp(a.smooth, 0.05, 1) end
+            if type(a.maxDist) == "number" then AIMBOT_MAX_DIST = math.clamp(a.maxDist, 50, 2000) end
+            if type(a.showCircle) == "boolean" then SHOW_FOV_CIRCLE = a.showCircle end
+            if type(a.aimAtNPC) == "boolean" then AIM_AT_NPC = a.aimAtNPC end
+            if type(a.autoShoot) == "boolean" then AUTO_SHOOT = a.autoShoot end
+            if type(a.autoDelay) == "number" then AUTO_SHOOT_DELAY = math.clamp(a.autoDelay, 0.01, 1) end
+            if type(a.autoLOS) == "boolean" then AUTO_SHOOT_CHECK_LOS = a.autoLOS end
+            if type(a.autoLOSCamera) == "boolean" then AUTO_SHOOT_LOS_FROM_CAMERA = a.autoLOSCamera end
+            if type(a.autoAimButton) == "string" then
+                for _, ut in ipairs(Enum.UserInputType:GetEnumItems()) do
+                    if ut.Name == a.autoAimButton then AUTO_SHOOT_AIM_BUTTON = ut break end
+                end
+            end
+            if type(a.autoFireButton) == "string" then
+                for _, ut in ipairs(Enum.UserInputType:GetEnumItems()) do
+                    if ut.Name == a.autoFireButton then AUTO_SHOOT_FIRE_BUTTON = ut break end
+                end
+            end
+            if type(a.ignore) == "table" then
+                AIMBOT_IGNORE = {}
+                for _, name in ipairs(a.ignore) do
+                    if type(name) == "string" then AIMBOT_IGNORE[name] = true end
+                end
+            end
         end
-        if type(data.trig) == "table" then
-            local t = data.trig
-            if type(t.Enabled) == "boolean" then TRIG.Enabled = t.Enabled end
-            if type(t.FOV) == "number" then TRIG.FOV = math.clamp(math.floor(t.FOV), 5, 500) end
-            if type(t.Delay) == "number" then TRIG.Delay = math.clamp(math.floor(t.Delay), 0, 1000) end
-            if type(t.Hold) == "boolean" then TRIG.Hold = t.Hold end
-            if type(t.MaxDist) == "number" then TRIG.MaxDist = math.clamp(math.floor(t.MaxDist), 10, 10000) end
+        if type(data.silent) == "table" then
+            local s = data.silent
+            if type(s.fov) == "number" then SILENT_FOV = math.clamp(s.fov, 20, 400) end
+            if type(s.maxDist) == "number" then SILENT_MAX_DIST = math.clamp(s.maxDist, 50, 2000) end
         end
-        if type(data.stretch) == "table" then
-            local s = data.stretch
-            if type(s.Enabled) == "boolean" then STRETCH.Enabled = s.Enabled end
-            if type(s.Ratio) == "string" then STRETCH.Ratio = s.Ratio end
+        if type(data.trigger) == "table" then
+            if type(data.trigger.delay) == "number" then TRIGGER_DELAY = math.clamp(data.trigger.delay, 0.01, 1) end
+        end
+        if type(data.tornado) == "table" then
+            local t = data.tornado
+            if type(t.radius) == "number" then tornadoRadius = math.clamp(t.radius, 5, 80) end
+            if type(t.height) == "number" then tornadoHeight = math.clamp(t.height, 10, 150) end
+            if type(t.speed) == "number" then tornadoSpeed = math.clamp(t.speed, 0.2, 8) end
+            if type(t.spin) == "number" then tornadoSpin = math.clamp(t.spin, 20, 600) end
+            if type(t.maxParts) == "number" then tornadoMaxParts = math.clamp(math.floor(t.maxParts), 10, 200) end
         end
         return data.states
     end
@@ -165,34 +231,36 @@ local function loadCfg()
 end
 local savedStates = loadCfg()
 
--- ============ ТЁМНО-ФИОЛЕТОВАЯ ТЕМА ============
+-- ============ ЧЁРНАЯ ТЕМА ============
 local THEME = {
-    bg          = Color3.fromRGB(16, 12, 24),
-    header      = Color3.fromRGB(28, 20, 42),
-    row         = Color3.fromRGB(24, 18, 36),
-    rowHover    = Color3.fromRGB(36, 26, 54),
-    text        = Color3.fromRGB(238, 232, 250),
-    subtext     = Color3.fromRGB(150, 138, 175),
-    button      = Color3.fromRGB(38, 28, 58),
-    switchOff   = Color3.fromRGB(62, 50, 88),
-    inputBg     = Color3.fromRGB(12, 9, 20),
+    bg          = Color3.fromRGB(0, 0, 0),
+    header      = Color3.fromRGB(10, 10, 10),
+    row         = Color3.fromRGB(18, 18, 18),
+    rowHover    = Color3.fromRGB(30, 30, 30),
+    text        = Color3.fromRGB(240, 240, 240),
+    subtext     = Color3.fromRGB(140, 140, 140),
+    button      = Color3.fromRGB(25, 25, 25),
+    switchOff   = Color3.fromRGB(50, 50, 50),
+    inputBg     = Color3.fromRGB(8, 8, 8),
     on          = Color3.fromRGB(150, 80, 255),
-    protect     = Color3.fromRGB(180, 120, 255),
+    protect     = Color3.fromRGB(0, 0, 0),
     accent      = {
         Fly = Color3.fromRGB(130, 90, 255),
-        Fling = Color3.fromRGB(190, 90, 255),
         Noclip = Color3.fromRGB(110, 60, 200),
         Speed = Color3.fromRGB(220, 70, 180),
         TFling = Color3.fromRGB(230, 80, 200),
         InfJump = Color3.fromRGB(90, 150, 255),
         Anti = Color3.fromRGB(160, 120, 255),
-        Rev = Color3.fromRGB(120, 70, 200),
         Esp = Color3.fromRGB(150, 110, 255),
-        Aim = Color3.fromRGB(255, 90, 140),
-        Trig = Color3.fromRGB(255, 140, 90),
-        Str = Color3.fromRGB(110, 220, 170),
+        Tornado = Color3.fromRGB(170, 100, 255),
+        Aimbot = Color3.fromRGB(255, 100, 100),
+        Silent = Color3.fromRGB(255, 40, 40),
+        Trigger = Color3.fromRGB(255, 160, 60),
     },
 }
+
+local BLACK = Color3.fromRGB(0, 0, 0)
+local RED = Color3.fromRGB(255, 40, 40)
 
 local function corner(inst, r)
     local c = Instance.new("UICorner")
@@ -206,13 +274,11 @@ screenGui.Name = "AgonyHub"
 screenGui.ResetOnSpawn = false
 screenGui.DisplayOrder = 100
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.IgnoreGuiInset = true
 screenGui.Parent = player:WaitForChild("PlayerGui")
 
 local frame = Instance.new("Frame")
-frame.Name = "HubWindow"
-frame.Size = UDim2.fromOffset(250, 460)
-frame.Position = UDim2.fromOffset(24, 90)
+frame.Size = UDim2.fromOffset(260, 660)
+frame.Position = UDim2.fromOffset(24, 40)
 frame.BackgroundColor3 = THEME.bg
 frame.BorderSizePixel = 0
 frame.Active = false
@@ -220,9 +286,9 @@ frame.Parent = screenGui
 corner(frame, 14)
 
 local frameStroke = Instance.new("UIStroke")
-frameStroke.Color = Color3.fromRGB(90, 60, 140)
-frameStroke.Thickness = 1
-frameStroke.Transparency = 0.25
+frameStroke.Color = Color3.fromRGB(0, 0, 0)
+frameStroke.Thickness = 2
+frameStroke.Transparency = 0
 frameStroke.Parent = frame
 
 local header = Instance.new("Frame")
@@ -239,7 +305,7 @@ headerLabel.BackgroundTransparency = 1
 headerLabel.Text = "AGONY"
 headerLabel.TextColor3 = THEME.text
 headerLabel.Font = Enum.Font.GothamBold
-headerLabel.TextSize = 14
+headerLabel.TextSize = 15
 headerLabel.TextXAlignment = Enum.TextXAlignment.Left
 headerLabel.Parent = header
 
@@ -268,7 +334,7 @@ content.Size = UDim2.new(1, -16, 1, -74)
 content.BackgroundTransparency = 1
 content.BorderSizePixel = 0
 content.ScrollBarThickness = 3
-content.ScrollBarImageColor3 = THEME.protect
+content.ScrollBarImageColor3 = Color3.fromRGB(0, 0, 0)
 content.CanvasSize = UDim2.new()
 content.AutomaticCanvasSize = Enum.AutomaticSize.Y
 content.Parent = frame
@@ -305,7 +371,6 @@ UserInputService.InputBegan:Connect(function(input, gp)
     if input.KeyCode == Enum.KeyCode.RightShift then toggleHub() end
 end)
 
--- ============ DRAG ============
 local dragging = false
 local dragStart, frameStart
 local maximized = false
@@ -364,7 +429,7 @@ local function toggleMaximize()
         local cam = workspace.CurrentCamera
         local vp = cam and cam.ViewportSize or Vector2.new(1200, 700)
         frame.Position = UDim2.fromOffset(8, 8)
-        frame.Size = UDim2.fromOffset(math.max(250, vp.X - 16), math.max(200, vp.Y - 52))
+        frame.Size = UDim2.fromOffset(math.max(260, vp.X - 16), math.max(200, vp.Y - 52))
     end
     clampFramePos()
 end
@@ -495,13 +560,11 @@ local function makeInputRow(parent, labelText, initial)
     end)
 
     local api = { box = box }
-    function api.OnApply(fn)
-        applyCb = fn
-    end
+    function api.OnApply(fn) applyCb = fn end
     return api
 end
 
-local function makeButtonRow(parent, labelText, accentColor)
+local function makeButtonPicker(parent, labelText, currentType, onSelect)
     local row = Instance.new("TextButton")
     row.Size = UDim2.new(1, 0, 0, 32)
     row.BackgroundColor3 = THEME.row
@@ -513,7 +576,7 @@ local function makeButtonRow(parent, labelText, accentColor)
     corner(row, 10)
 
     local name = Instance.new("TextLabel")
-    name.Size = UDim2.new(1, -90, 1, 0)
+    name.Size = UDim2.new(1, -120, 1, 0)
     name.Position = UDim2.fromOffset(10, 0)
     name.BackgroundTransparency = 1
     name.Text = labelText
@@ -523,25 +586,42 @@ local function makeButtonRow(parent, labelText, accentColor)
     name.TextXAlignment = Enum.TextXAlignment.Left
     name.Parent = row
 
-    local val = Instance.new("TextLabel")
-    val.AnchorPoint = Vector2.new(1, 0.5)
-    val.Position = UDim2.new(1, -10, 0.5, 0)
-    val.Size = UDim2.fromOffset(70, 18)
-    val.BackgroundColor3 = THEME.inputBg
-    val.BackgroundTransparency = 0.2
-    val.Text = ""
-    val.TextColor3 = accentColor or THEME.protect
-    val.Font = Enum.Font.GothamBold
-    val.TextSize = 11
-    val.Parent = row
-    corner(val, 6)
+    local btn = Instance.new("TextButton")
+    btn.AnchorPoint = Vector2.new(1, 0.5)
+    btn.Position = UDim2.new(1, -10, 0.5, 0)
+    btn.Size = UDim2.fromOffset(100, 22)
+    btn.BackgroundColor3 = THEME.inputBg
+    btn.Text = currentType.Name
+    btn.TextColor3 = Color3.fromRGB(210, 216, 226)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 11
+    btn.AutoButtonColor = true
+    btn.Parent = row
+    corner(btn, 7)
 
-    local api = { row = row, val = val }
-    function api.set(text)
-        val.Text = tostring(text)
+    local options = {
+        Enum.UserInputType.MouseButton1,
+        Enum.UserInputType.MouseButton2,
+        Enum.UserInputType.MouseButton3,
+    }
+    local idx = 1
+    for i, o in ipairs(options) do
+        if o == currentType then idx = i break end
     end
-    function api.clicked(fn)
-        row.Activated:Connect(fn)
+
+    btn.Activated:Connect(function()
+        idx = idx % #options + 1
+        btn.Text = options[idx].Name
+        onSelect(options[idx])
+        saveCfg()
+    end)
+
+    local api = { btn = btn, options = options }
+    function api.set(t)
+        for i, o in ipairs(options) do
+            if o == t then idx = i break end
+        end
+        btn.Text = t.Name
     end
     return api
 end
@@ -549,7 +629,6 @@ end
 -- ============ ROWS ============
 makeSectionLabel(content, "ОСНОВНОЕ")
 local flyApi = makeToggle(content, "Fly", THEME.accent.Fly)
-local flingApi = makeToggle(content, "Fling", THEME.accent.Fling)
 local noclipApi = makeToggle(content, "Noclip", THEME.accent.Noclip)
 local hackApi = makeToggle(content, "Speed", THEME.accent.Speed)
 local tfApi = makeToggle(content, "TFling", THEME.accent.TFling)
@@ -557,31 +636,103 @@ local infApi = makeToggle(content, "Infinite Jump", THEME.accent.InfJump)
 local speedRow = makeInputRow(content, "Fly speed", flySpeed)
 local wsRow = makeInputRow(content, "WS множитель", SPEED_MULT)
 
-makeSectionLabel(content, "AIMBOT (HEAD)")
-local aimApi = makeToggle(content, "Aimbot", THEME.accent.Aim)
-local aimSmoothRow = makeInputRow(content, "Smooth", AIM.Smooth)
-local aimFovRow = makeInputRow(content, "FOV", AIM.FOV)
-local aimDistRow = makeInputRow(content, "Max dist", AIM.MaxDist)
-local aimModeBtn = makeButtonRow(content, "Target mode", THEME.accent.Aim)
-local aimCircleBtn = makeButtonRow(content, "FOV circle", THEME.accent.Aim)
+makeSectionLabel(content, "АИМБОТ (RIVALS, клавиша U)")
+local aimApi = makeToggle(content, "Aimbot", THEME.accent.Aimbot)
+local aimFovRow = makeInputRow(content, "FOV", AIMBOT_FOV)
+local aimSmoothRow = makeInputRow(content, "Smooth", AIMBOT_SMOOTH)
+local aimDistRow = makeInputRow(content, "Макс дист", AIMBOT_MAX_DIST)
+local aimCircleApi = makeToggle(content, "Показать круг", THEME.accent.Aimbot)
+local aimNpcApi = makeToggle(content, "Аим на NPC", THEME.accent.Aimbot)
 
-makeSectionLabel(content, "TRIGGER BOT")
-local trigApi = makeToggle(content, "Trigger", THEME.accent.Trig)
-local trigFovRow = makeInputRow(content, "Trig FOV", TRIG.FOV)
-local trigDelayRow = makeInputRow(content, "Trig delay ms", TRIG.Delay)
-local trigDistRow = makeInputRow(content, "Trig max dist", TRIG.MaxDist)
-local trigHoldBtn = makeButtonRow(content, "Trigger hold", THEME.accent.Trig)
+makeSectionLabel(content, "SILENT AIM (клавиша Y)")
+local silentApi = makeToggle(content, "Silent Aim", THEME.accent.Silent)
+local silentFovRow = makeInputRow(content, "Silent FOV", SILENT_FOV)
+local silentDistRow = makeInputRow(content, "Silent дист", SILENT_MAX_DIST)
 
-makeSectionLabel(content, "STRETCH RES")
-local stretchApi = makeToggle(content, "Stretch", THEME.accent.Str)
-local stretchRatioBtn = makeButtonRow(content, "Aspect", THEME.accent.Str)
+makeSectionLabel(content, "TRIGGER BOT (клавиша G)")
+local triggerApi = makeToggle(content, "Trigger Bot", THEME.accent.Trigger)
+local triggerDelayRow = makeInputRow(content, "Trigger задержка", TRIGGER_DELAY)
+
+makeSectionLabel(content, "АВТО-СТРЕЛЬБА (ПКМ -> ЛКМ)")
+local autoShootApi = makeToggle(content, "Auto Shoot", THEME.accent.Aimbot)
+local autoLosApi = makeToggle(content, "Проверка LOS", THEME.accent.Aimbot)
+local autoLosCamApi = makeToggle(content, "LOS от камеры", THEME.accent.Aimbot)
+local autoDelayRow = makeInputRow(content, "Задержка", AUTO_SHOOT_DELAY)
+
+local autoAimBtnPicker = makeButtonPicker(content, "Кнопка прицела", AUTO_SHOOT_AIM_BUTTON, function(t)
+    AUTO_SHOOT_AIM_BUTTON = t
+    setStatus("Прицел -> " .. t.Name)
+end)
+local autoFireBtnPicker = makeButtonPicker(content, "Кнопка выстрела", AUTO_SHOOT_FIRE_BUTTON, function(t)
+    AUTO_SHOOT_FIRE_BUTTON = t
+    setStatus("Выстрел -> " .. t.Name)
+end)
+
+local ignoreLabel = Instance.new("TextLabel")
+ignoreLabel.Size = UDim2.new(1, 0, 0, 14)
+ignoreLabel.BackgroundTransparency = 1
+ignoreLabel.Text = "ИГНОР-ЛИСТ (ник/имя NPC через запятую)"
+ignoreLabel.TextColor3 = THEME.subtext
+ignoreLabel.Font = Enum.Font.GothamBold
+ignoreLabel.TextSize = 10
+ignoreLabel.TextXAlignment = Enum.TextXAlignment.Left
+ignoreLabel.LayoutOrder = nextOrder()
+ignoreLabel.Parent = content
+
+local ignoreRow = Instance.new("Frame")
+ignoreRow.Size = UDim2.new(1, 0, 0, 32)
+ignoreRow.BackgroundColor3 = THEME.row
+ignoreRow.BorderSizePixel = 0
+ignoreRow.LayoutOrder = nextOrder()
+ignoreRow.Parent = content
+corner(ignoreRow, 10)
+
+local ignoreBox = Instance.new("TextBox")
+ignoreBox.AnchorPoint = Vector2.new(1, 0.5)
+ignoreBox.Position = UDim2.new(1, -10, 0.5, 0)
+ignoreBox.Size = UDim2.new(1, -20, 0, 22)
+ignoreBox.BackgroundColor3 = THEME.inputBg
+ignoreBox.Text = ""
+ignoreBox.PlaceholderText = "andrey98877"
+ignoreBox.TextColor3 = Color3.new(1, 1, 1)
+ignoreBox.PlaceholderColor3 = THEME.subtext
+ignoreBox.Font = Enum.Font.Gotham
+ignoreBox.TextSize = 11
+ignoreBox.ClearTextOnFocus = false
+ignoreBox.Parent = ignoreRow
+corner(ignoreBox, 7)
+
+local function refreshIgnoreBox()
+    local names = {}
+    for name, on in pairs(AIMBOT_IGNORE) do
+        if on then names[#names + 1] = name end
+    end
+    table.sort(names)
+    ignoreBox.Text = table.concat(names, ",")
+end
+
+ignoreBox.FocusLost:Connect(function()
+    AIMBOT_IGNORE = {}
+    for name in string.gmatch(ignoreBox.Text, "[^,%s]+") do
+        if #name > 0 then AIMBOT_IGNORE[name] = true end
+    end
+    refreshIgnoreBox()
+    setStatus("Игнор-лист обновлён")
+    saveCfg()
+end)
 
 makeSectionLabel(content, "СЛЕЖКА")
 local antiApi = makeToggle(content, "Anti", THEME.accent.Anti)
-local revApi = makeToggle(content, "Revenge", THEME.accent.Rev)
 local espApi = makeToggle(content, "ESP", THEME.accent.Esp)
 local trcApi = makeToggle(content, "Tracers", THEME.accent.Esp)
-local attApi = makeToggle(content, "Counter", THEME.accent.Esp)
+
+makeSectionLabel(content, "ТОРНАДО (реальные блоки)")
+local tornadoApi = makeToggle(content, "Tornado", THEME.accent.Tornado)
+local trRadRow = makeInputRow(content, "Радиус", tornadoRadius)
+local trHeightRow = makeInputRow(content, "Высота", tornadoHeight)
+local trSpeedRow = makeInputRow(content, "Скорость", tornadoSpeed)
+local trSpinRow = makeInputRow(content, "Вращение", tornadoSpin)
+local trCountRow = makeInputRow(content, "Макс блоков", tornadoMaxParts)
 
 -- ============ GAME HELPERS ============
 local attachment, linearVel, alignOri
@@ -602,6 +753,615 @@ local function isAlive(char)
     if not char then return false end
     local hum = char:FindFirstChildOfClass("Humanoid")
     return hum and hum.Health > 0
+end
+
+-- ============ NPC СКАНЕР ============
+local function scanNPCs()
+    local list = {}
+    for _, desc in ipairs(workspace:GetDescendants()) do
+        if desc:IsA("Model") then
+            local hum = desc:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                if desc ~= player.Character and not desc:IsDescendantOf(player.Character) then
+                    local head = desc:FindFirstChild(RIVALS_HEAD)
+                        or desc:FindFirstChild("Head")
+                        or desc:FindFirstChild("HumanoidRootPart")
+                    if head then
+                        table.insert(list, { model = desc, part = head, name = desc.Name })
+                    end
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- ============ FOV CIRCLE ============
+local fovCircle = nil
+local fovCircleMode = "none"
+
+local function initFovCircle()
+    if fovCircle then return end
+    if Drawing then
+        local ok, obj = pcall(function() return Drawing.new("Circle") end)
+        if ok and obj then
+            fovCircle = obj
+            fovCircleMode = "drawing"
+            fovCircle.Thickness = 2
+            fovCircle.NumSides = 64
+            fovCircle.Filled = false
+            fovCircle.Transparency = 1
+            fovCircle.Visible = false
+            return
+        end
+    end
+    local ok, f = pcall(function()
+        local fr = Instance.new("Frame")
+        fr.Name = "FovCircle"
+        fr.BackgroundTransparency = 1
+        fr.BorderSizePixel = 0
+        fr.AnchorPoint = Vector2.new(0.5, 0.5)
+        fr.Parent = screenGui
+        local stroke = Instance.new("UIStroke")
+        stroke.Thickness = 2
+        stroke.Color = Color3.fromRGB(255, 0, 0)
+        stroke.Parent = fr
+        local cc = Instance.new("UICorner")
+        cc.CornerRadius = UDim.new(1, 0)
+        cc.Parent = fr
+        return fr
+    end)
+    if ok and f then
+        fovCircle = f
+        fovCircleMode = "frame"
+        fovCircle.Visible = false
+    end
+end
+
+local function updateFovCircle()
+    if not fovCircle then return end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local vp = cam.ViewportSize
+    local center = Vector2.new(vp.X / 2, vp.Y / 2)
+    local radius = (AIMBOT_FOV / 2) * (vp.Y / 90)
+    local visible = aimbotOn and SHOW_FOV_CIRCLE
+
+    if fovCircleMode == "drawing" then
+        fovCircle.Position = center
+        fovCircle.Radius = radius
+        fovCircle.Visible = visible
+        local hue = (tick() * 0.3) % 1
+        fovCircle.Color = Color3.fromHSV(hue, 1, 1)
+    elseif fovCircleMode == "frame" then
+        fovCircle.Visible = visible
+        fovCircle.Size = UDim2.fromOffset(radius * 2, radius * 2)
+        fovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+        local stroke = fovCircle:FindFirstChildOfClass("UIStroke")
+        if stroke then
+            local hue = (tick() * 0.3) % 1
+            stroke.Color = Color3.fromHSV(hue, 1, 1)
+        end
+    end
+end
+
+initFovCircle()
+RunService.RenderStepped:Connect(updateFovCircle)
+
+-- ============ AIMBOT ============
+local function getRivalsTarget()
+    local cam = workspace.CurrentCamera
+    if not cam then return nil end
+    local camCF = cam.CFrame
+    local camPos = camCF.Position
+    local camLook = camCF.LookVector
+    local myRoot = getRoot()
+    if not myRoot then return nil end
+
+    local halfFov = math.clamp(AIMBOT_FOV / 2, 1, 180)
+    local fovCos = math.cos(math.rad(halfFov))
+
+    local best, bestDot = nil, fovCos
+    local bestDist = AIMBOT_MAX_DIST
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            if not AIMBOT_IGNORE[p.Name] and not AIMBOT_IGNORE[p.DisplayName] then
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    local part = p.Character:FindFirstChild(RIVALS_HEAD)
+                        or p.Character:FindFirstChild("Head")
+                        or p.Character:FindFirstChild("HumanoidRootPart")
+                    if part then
+                        local to = part.Position - camPos
+                        local dist = to.Magnitude
+                        if dist > 0.5 and dist <= bestDist then
+                            local dot = camLook:Dot(to.Unit)
+                            if dot > bestDot then
+                                bestDot = dot
+                                best = part
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if AIM_AT_NPC then
+        for _, npc in ipairs(NPC_CACHE) do
+            local model = npc.model
+            if model and model.Parent then
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    if not AIMBOT_IGNORE[model.Name] then
+                        local part = model:FindFirstChild(RIVALS_HEAD)
+                            or model:FindFirstChild("Head")
+                            or model:FindFirstChild("HumanoidRootPart")
+                        if part then
+                            local to = part.Position - camPos
+                            local dist = to.Magnitude
+                            if dist > 0.5 and dist <= bestDist then
+                                local dot = camLook:Dot(to.Unit)
+                                if dot > bestDot then
+                                    bestDot = dot
+                                    best = part
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return best
+end
+
+local function moveMouseTo(target)
+    local cam = workspace.CurrentCamera
+    if not cam or not target then return end
+
+    local camCF = cam.CFrame
+    local camPos = camCF.Position
+    local camLook = camCF.LookVector
+    local camRight = camCF.RightVector
+    local camUp = camCF.UpVector
+
+    local to = target.Position - camPos
+    if to.Magnitude < 0.5 then return end
+    local toDir = to.Unit
+
+    local dotRight = camLook:Dot(toDir)
+    local right = camRight:Dot(toDir)
+    local up = camUp:Dot(toDir)
+
+    local deltaX, deltaY
+    if dotRight > 0 then
+        local screenPos, onScreen = cam:WorldToViewportPoint(target.Position)
+        if onScreen and screenPos.Z > 0 then
+            local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+            local d = Vector2.new(screenPos.X, screenPos.Y) - center
+            deltaX, deltaY = d.X, d.Y
+        else
+            deltaX = right * 500
+            deltaY = -up * 500
+        end
+    else
+        deltaX = right * 800
+        deltaY = -up * 800
+    end
+
+    local maxStep = 60
+    local mag = math.sqrt(deltaX * deltaX + deltaY * deltaY)
+    if mag > maxStep then
+        local k = maxStep / mag
+        deltaX = deltaX * k
+        deltaY = deltaY * k
+    end
+
+    local gain = math.clamp(AIMBOT_SMOOTH * 1.5, 0.1, 1)
+    deltaX = deltaX * gain
+    deltaY = deltaY * gain
+
+    pcall(function()
+        mousemoverel(deltaX, deltaY)
+    end)
+end
+
+-- ============ SILENT AIM ============
+local function getSilentTarget()
+    local cam = workspace.CurrentCamera
+    if not cam then return nil end
+    local camCF = cam.CFrame
+    local camPos = camCF.Position
+    local camLook = camCF.LookVector
+    local myRoot = getRoot()
+    if not myRoot then return nil end
+
+    local halfFov = math.clamp(SILENT_FOV / 2, 1, 180)
+    local fovCos = math.cos(math.rad(halfFov))
+
+    local best, bestDot = nil, fovCos
+    local bestDist = SILENT_MAX_DIST
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            if not AIMBOT_IGNORE[p.Name] and not AIMBOT_IGNORE[p.DisplayName] then
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    local part = p.Character:FindFirstChild(RIVALS_HEAD)
+                        or p.Character:FindFirstChild("Head")
+                        or p.Character:FindFirstChild("HumanoidRootPart")
+                    if part then
+                        local to = part.Position - camPos
+                        local dist = to.Magnitude
+                        if dist > 0.5 and dist <= bestDist then
+                            local dot = camLook:Dot(to.Unit)
+                            if dot > bestDot then
+                                bestDot = dot
+                                best = part
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if AIM_AT_NPC then
+        for _, npc in ipairs(NPC_CACHE) do
+            local model = npc.model
+            if model and model.Parent then
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    if not AIMBOT_IGNORE[model.Name] then
+                        local part = model:FindFirstChild(RIVALS_HEAD)
+                            or model:FindFirstChild("Head")
+                            or model:FindFirstChild("HumanoidRootPart")
+                        if part then
+                            local to = part.Position - camPos
+                            local dist = to.Magnitude
+                            if dist > 0.5 and dist <= bestDist then
+                                local dot = camLook:Dot(to.Unit)
+                                if dot > bestDot then
+                                    bestDot = dot
+                                    best = part
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return best
+end
+
+local silentHookInstalled = false
+local oldNamecall = nil
+
+local function installSilentHook()
+    if silentHookInstalled then return true end
+    if type(hookmetamethod) ~= "function" then
+        silentHookStatus = "blocked"
+        return false
+    end
+    local ok, err = pcall(function()
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            if silentAimOn and silentTarget then
+                local method = getnamecallmethod and getnamecallmethod() or ""
+                if method == "Raycast" or method == "FindPartOnRay" then
+                    local args = { ... }
+                    if #args >= 1 then
+                        local targetPos = silentTarget.Position
+                        if typeof(args[1]) == "Ray" then
+                            args[1] = Ray.new(args[1].Origin, (targetPos - args[1].Origin).Unit * args[1].Direction.Magnitude)
+                        elseif typeof(args[1]) == "Vector3" then
+                            args[1] = targetPos
+                        end
+                    end
+                    return oldNamecall(self, unpack(args))
+                end
+            end
+            return oldNamecall(self, ...)
+        end)
+    end)
+    if ok then
+        silentHookInstalled = true
+        silentHookStatus = "ready"
+        return true
+    else
+        silentHookStatus = "blocked"
+        return false
+    end
+end
+
+local function setSilentAim(state)
+    silentAimOn = state
+    silentApi.set(state)
+    if state then
+        if not silentHookInstalled then
+            installSilentHook()
+        end
+        if silentHookStatus == "ready" then
+            setStatus("Silent Aim ON (Y) • хук активен")
+        elseif silentHookStatus == "blocked" then
+            setStatus("Silent Aim: hooks:BLOCKED (Xeno не даёт хук)")
+        else
+            setStatus("Silent Aim ON (Y) • хук не установлен")
+        end
+    else
+        setStatus("Silent Aim OFF")
+    end
+    saveCfg()
+end
+
+local function updateSilentHighlight()
+    if not silentAimOn or not silentTarget then
+        if silentHighlight then
+            silentHighlight:Destroy()
+            silentHighlight = nil
+        end
+        return
+    end
+    local targetChar = silentTarget.Parent
+    if not targetChar then return end
+    if not silentHighlight then
+        silentHighlight = Instance.new("Highlight")
+        silentHighlight.FillColor = RED
+        silentHighlight.FillTransparency = 0.7
+        silentHighlight.OutlineColor = RED
+        silentHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        silentHighlight.Parent = screenGui
+    end
+    silentHighlight.Adornee = targetChar
+end
+
+-- ============ LOS ============
+local function hasLineOfSight(target)
+    if not target then return false end
+    local cam = workspace.CurrentCamera
+    local myRoot = getRoot()
+    if not cam or not myRoot then return false end
+
+    local origin
+    if AUTO_SHOOT_LOS_FROM_CAMERA then
+        origin = cam.CFrame.Position
+    else
+        origin = myRoot.Position + Vector3.new(0, 1.5, 0)
+    end
+
+    local dir = target.Position - origin
+    local dist = dir.Magnitude
+    if dist < 1 then return true end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local excl = { player.Character }
+    params.FilterDescendantsInstances = excl
+    params.IgnoreWater = true
+
+    local result = workspace:Raycast(origin, dir.Unit * dist, params)
+    if not result then return true end
+
+    local hit = result.Instance
+    if hit == target or hit:IsDescendantOf(target.Parent) then return true end
+    local targetChar = target.Parent
+    if targetChar and hit:IsDescendantOf(targetChar) then return true end
+    return false
+end
+
+-- ============ АВТО-СТРЕЛЬБА ============
+local function pressMouseButton(ut, down)
+    if down then
+        if ut == Enum.UserInputType.MouseButton1 then
+            if mouse1down then pcall(mouse1down) else pcall(function() mouse1click() end) end
+        elseif ut == Enum.UserInputType.MouseButton2 then
+            if mouse2down then pcall(mouse2down) else pcall(function() mouse2click() end) end
+        elseif ut == Enum.UserInputType.MouseButton3 then
+            if mouse3down then pcall(mouse3down) else pcall(function() mouse3click() end) end
+        end
+    else
+        if ut == Enum.UserInputType.MouseButton1 then
+            if mouse1up then pcall(mouse1up) end
+        elseif ut == Enum.UserInputType.MouseButton2 then
+            if mouse2up then pcall(mouse2up) end
+        elseif ut == Enum.UserInputType.MouseButton3 then
+            if mouse3up then pcall(mouse3up) end
+        end
+    end
+end
+
+local function resetAutoShoot()
+    autoShootStage = 0
+    autoShootTimer = 0
+    autoShootTarget = nil
+end
+
+-- ============ MAIN RENDER LOOP ============
+RunService.RenderStepped:Connect(function(dt)
+    npcScanTimer += dt
+    if npcScanTimer >= NPC_SCAN_INTERVAL then
+        npcScanTimer = 0
+        pcall(function() NPC_CACHE = scanNPCs() end)
+    end
+
+    if aimbotOn then
+        local target = getRivalsTarget()
+        if target then
+            aimbotTarget = target
+            moveMouseTo(target)
+        else
+            aimbotTarget = nil
+        end
+    else
+        aimbotTarget = nil
+    end
+
+    if silentAimOn then
+        silentTarget = getSilentTarget()
+        updateSilentHighlight()
+    else
+        silentTarget = nil
+        updateSilentHighlight()
+    end
+
+    if triggerBotOn then
+        local cam = workspace.CurrentCamera
+        if cam then
+            local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+            local target = getRivalsTarget()
+            if target then
+                local screenPos, onScreen = cam:WorldToViewportPoint(target.Position)
+                if onScreen and screenPos.Z > 0 then
+                    local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    if dist2D < 8 and hasLineOfSight(target) then
+                        triggerTimer += dt
+                        if triggerTimer >= TRIGGER_DELAY then
+                            triggerTimer = 0
+                            pressMouseButton(Enum.UserInputType.MouseButton1, true)
+                            task.delay(0.03, function()
+                                pressMouseButton(Enum.UserInputType.MouseButton1, false)
+                            end)
+                        end
+                    else
+                        triggerTimer = 0
+                    end
+                end
+            else
+                triggerTimer = 0
+            end
+        end
+    else
+        triggerTimer = 0
+    end
+
+    if aimbotOn and AUTO_SHOOT and aimbotTarget then
+        if AUTO_SHOOT_CHECK_LOS then
+            if not hasLineOfSight(aimbotTarget) then
+                if autoShootStage >= 1 then pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false) end
+                if autoShootStage >= 2 then pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false) end
+                resetAutoShoot()
+                return
+            end
+        end
+
+        if autoShootStage == 0 then
+            local cam = workspace.CurrentCamera
+            if cam then
+                local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+                local screenPos, onScreen = cam:WorldToViewportPoint(aimbotTarget.Position)
+                if onScreen and screenPos.Z > 0 then
+                    local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    if dist2D < 5 then
+                        pressMouseButton(AUTO_SHOOT_AIM_BUTTON, true)
+                        autoShootStage = 1
+                        autoShootTimer = 0
+                        autoShootTarget = aimbotTarget
+                    end
+                end
+            end
+        elseif autoShootStage == 1 then
+            autoShootTimer += dt
+            if autoShootTimer >= AUTO_SHOOT_DELAY then
+                pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false)
+                pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, true)
+                autoShootStage = 2
+                autoShootTimer = 0
+            end
+        elseif autoShootStage == 2 then
+            autoShootTimer += dt
+            if autoShootTimer >= 0.05 then
+                pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false)
+                autoShootStage = 0
+                autoShootTimer = 0
+                autoShootTarget = nil
+            end
+        end
+    else
+        if autoShootStage ~= 0 then
+            if autoShootStage >= 1 then pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false) end
+            if autoShootStage >= 2 then pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false) end
+            resetAutoShoot()
+        end
+    end
+end)
+
+-- ============ FLY ANIMATION ============
+local flyAnimSaved = nil
+local flyAnimActive = false
+
+local function getMotor(char, name)
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local m = root:FindFirstChild(name)
+    if m and m:IsA("Motor6D") then return m end
+    local torso = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+    if torso then
+        local m2 = torso:FindFirstChild(name)
+        if m2 and m2:IsA("Motor6D") then return m2 end
+    end
+    return nil
+end
+
+local function saveFlyAnim(char)
+    if flyAnimSaved then return end
+    flyAnimSaved = {}
+    local names = {
+        "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip", "Neck",
+        "RightUpperArm", "LeftUpperArm", "RightUpperLeg", "LeftUpperLeg",
+        "Waist", "Root",
+    }
+    for _, n in ipairs(names) do
+        local m = getMotor(char, n)
+        if m then
+            flyAnimSaved[n] = { motor = m, c0 = m.C0, c1 = m.C1 }
+        end
+    end
+end
+
+local function restoreFlyAnim()
+    if not flyAnimSaved then return end
+    for _, data in pairs(flyAnimSaved) do
+        if data.motor and data.motor.Parent then
+            pcall(function()
+                data.motor.C0 = data.c0
+                data.motor.C1 = data.c1
+            end)
+        end
+    end
+    flyAnimSaved = nil
+    flyAnimActive = false
+end
+
+local function applyFlyAnim(char)
+    if not char then return end
+    saveFlyAnim(char)
+    if not flyAnimSaved then return end
+
+    local function setMotor(name, cf)
+        local data = flyAnimSaved[name]
+        if data and data.motor and data.motor.Parent then
+            pcall(function() data.motor.C0 = cf end)
+        end
+    end
+
+    setMotor("Right Shoulder", CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(-80)))
+    setMotor("Left Shoulder",  CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(80)))
+    setMotor("RightUpperArm",  CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(-80)))
+    setMotor("LeftUpperArm",   CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(80)))
+
+    setMotor("Right Hip", CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(-4)))
+    setMotor("Left Hip",  CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(4)))
+    setMotor("RightUpperLeg", CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(-4)))
+    setMotor("LeftUpperLeg",  CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(4)))
+
+    setMotor("Neck", CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(10), 0, 0))
+    setMotor("Waist", CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-5), 0, 0))
+
+    flyAnimActive = true
 end
 
 local flyVertUp, flyVertDown = false, false
@@ -650,7 +1410,7 @@ RunService.RenderStepped:Connect(function()
     if moveDir.Magnitude > 0 then moveDir = moveDir.Unit end
     linearVel.VectorVelocity = moveDir * flySpeed
 
-    if alignOri and not flingOn then
+    if alignOri then
         alignOri.CFrame = CFrame.lookAt(root.Position, root.Position + cam.CFrame.LookVector)
     end
 end)
@@ -683,55 +1443,15 @@ local function setFlying(state)
         alignOri.MaxTorque = math.huge
         alignOri.Parent = root
         bindFlyControls()
+        applyFlyAnim(player.Character)
         setStatus("Fly ON • speed " .. flySpeed)
     else
         cleanupPhysics()
         unbindFlyControls()
-        humanoid.PlatformStand = flingOn
-        if not flingOn then root.AssemblyAngularVelocity = Vector3.zero end
-        setStatus("Fly OFF")
-    end
-    saveCfg()
-end
-
-local function setFling(state)
-    local root, humanoid = getRoot()
-    if not root or not humanoid then
-        flingOn = false
-        flingApi.set(false)
-        return
-    end
-    flingOn = state
-    humanoid.AutoRotate = not state
-    flingApi.set(state)
-
-    if state then
-        humanoid.PlatformStand = true
-        if flingTouchConn then flingTouchConn:Disconnect() end
-        flingTouchConn = root.Touched:Connect(function(hit)
-            if not flingOn then return end
-            if hit.Anchored then return end
-            local char = player.Character
-            if char and hit:IsDescendantOf(char) then return end
-            local away = hit.Position - root.Position
-            away = Vector3.new(away.X, 0, away.Z)
-            if away.Magnitude < 0.1 then
-                local look = root.CFrame.LookVector
-                away = Vector3.new(look.X, 0, look.Z)
-                if away.Magnitude < 0.1 then away = Vector3.new(0, 0, 1) end
-            end
-            local dir = (away.Unit + Vector3.yAxis * 1.5).Unit
-            pcall(function() hit.AssemblyLinearVelocity = dir * TOUCH_BOOST end)
-        end)
-        setStatus("Fling ON")
-    else
-        humanoid.PlatformStand = flying
+        restoreFlyAnim()
+        humanoid.PlatformStand = false
         root.AssemblyAngularVelocity = Vector3.zero
-        if flingTouchConn then
-            flingTouchConn:Disconnect()
-            flingTouchConn = nil
-        end
-        setStatus("Fling OFF")
+        setStatus("Fly OFF")
     end
     saveCfg()
 end
@@ -909,8 +1629,148 @@ local function doTargetFling(targetPlayer)
     end)
 end
 
+-- ============ TORNADO ============
+local function isTornadoPartSafe(part)
+    if not part or not part.Parent or not part:IsA("BasePart") then return false end
+    if part.Anchored then return false end
+    local char = player.Character
+    if char and part:IsDescendantOf(char) then return false end
+    if part.Parent:FindFirstChildOfClass("Humanoid") then return false end
+    if part.Name:lower() == "handle" then return false end
+    return true
+end
+
+local function isPartGrounded(part)
+    local cache = tornadoGrounded[part]
+    local now = tick()
+    if cache and (now - cache.t) < 0.25 then return cache.v end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local excl = { part }
+    local char = player.Character
+    if char then table.insert(excl, char) end
+    params.FilterDescendantsInstances = excl
+    local result = workspace:Raycast(part.Position, Vector3.new(0, -(part.Size.Y / 2 + 0.6), 0), params)
+    local val = (result ~= nil)
+    tornadoGrounded[part] = { v = val, t = now }
+    return val
+end
+
+local function clearPartMovers(part)
+    for _, v in ipairs(part:GetDescendants()) do
+        if v:IsA("BodyAngularVelocity") or v:IsA("BodyForce") or v:IsA("BodyGyro") or
+           v:IsA("BodyPosition") or v:IsA("BodyThrust") or v:IsA("BodyVelocity") or
+           v:IsA("RocketPropulsion") or v:IsA("Attachment") or v:IsA("AlignPosition") or
+           v:IsA("Torque") then
+            pcall(function() v:Destroy() end)
+        end
+    end
+end
+
+local function destroyTornado()
+    for _, t in ipairs(tornadoParts) do
+        local p = t.part
+        if p and p.Parent then
+            pcall(function()
+                p.CanCollide = t.oldCanCollide
+                p.Anchored = t.oldAnchored
+                p.AssemblyLinearVelocity = Vector3.zero
+                p.AssemblyAngularVelocity = Vector3.zero
+                p.Color = t.oldColor
+            end)
+        end
+    end
+    tornadoParts = {}
+    tornadoOrigin = nil
+    table.clear(tornadoGrounded)
+end
+
+local function addTornadoPart(part)
+    if #tornadoParts >= tornadoMaxParts then return end
+    if not isTornadoPartSafe(part) then return end
+    for _, t in ipairs(tornadoParts) do
+        if t.part == part then return end
+    end
+
+    table.insert(tornadoParts, {
+        part = part,
+        angle = math.random() * math.pi * 2,
+        radius = tornadoRadius * (0.4 + math.random() * 0.6),
+        height = math.random() * tornadoHeight,
+        spin = tornadoSpin * (0.5 + math.random() * 0.5),
+        speed = tornadoSpeed * (0.7 + math.random() * 0.6),
+        oldCanCollide = part.CanCollide,
+        oldAnchored = part.Anchored,
+        oldColor = part.Color,
+    })
+    clearPartMovers(part)
+    part.CanCollide = false
+    part.Color = BLACK
+    part.Material = Enum.Material.SmoothPlastic
+end
+
+local function startTornado()
+    local root = getRoot()
+    if not root then
+        setStatus("Tornado: нет персонажа")
+        return
+    end
+    tornadoOrigin = root.Position - Vector3.new(0, 2, 0)
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if #tornadoParts >= tornadoMaxParts then break end
+        if v:IsA("BasePart") then addTornadoPart(v) end
+    end
+    setStatus("Tornado ON • " .. #tornadoParts .. " блоков")
+end
+
+local function setTornado(state)
+    tornadoOn = state
+    tornadoApi.set(state)
+    if tornadoOn then
+        startTornado()
+    else
+        destroyTornado()
+        setStatus("Tornado OFF")
+    end
+    saveCfg()
+end
+
+workspace.DescendantAdded:Connect(function(child)
+    if tornadoOn and child:IsA("BasePart") then addTornadoPart(child) end
+end)
+
+RunService.Heartbeat:Connect(function(dt)
+    if not tornadoOn then return end
+    local root = getRoot()
+    if not root then return end
+
+    tornadoOrigin = tornadoOrigin and tornadoOrigin:Lerp(root.Position - Vector3.new(0, 2, 0), math.min(1, dt * 6))
+        or (root.Position - Vector3.new(0, 2, 0))
+
+    for _, t in ipairs(tornadoParts) do
+        local p = t.part
+        if p and p.Parent and not p.Anchored then
+            if not isPartGrounded(p) then
+                t.angle += math.rad(t.spin) * dt * 0.6
+                local r = t.radius + math.sin(tick() * 1.5 + t.angle) * 1.5
+                local h = t.height + math.sin(tick() * 2 + t.angle) * 1.2
+                local targetPos = tornadoOrigin + Vector3.new(
+                    math.cos(t.angle) * r, h, math.sin(t.angle) * r
+                )
+                local delta = targetPos - p.Position
+                p.AssemblyLinearVelocity = delta * (8 * t.speed)
+                p.AssemblyAngularVelocity = Vector3.new(t.spin * 0.01, t.spin * 0.02, t.spin * 0.01)
+            end
+        end
+    end
+end)
+
 -- ============ FEATURE SWITCHER ============
-local featureState = { Fly = false, Fling = false, Noclip = false, Speed = false, InfJump = false, TFling = false }
+local featureState = {
+    Fly = false, Noclip = false, Speed = false, InfJump = false,
+    TFling = false, Tornado = false, Aimbot = false,
+    SilentAim = false, TriggerBot = false,
+}
 local featureSetter = {}
 
 local function toggleFeature(name)
@@ -919,17 +1779,81 @@ local function toggleFeature(name)
 end
 
 featureSetter.Fly = function(s) setFlying(s) featureState.Fly = s end
-featureSetter.Fling = function(s) setFling(s) featureState.Fling = s end
 featureSetter.Noclip = function(s) setNoclip(s) featureState.Noclip = s end
 featureSetter.Speed = function(s) setSpeedHack(s) featureState.Speed = s end
 featureSetter.InfJump = function(s) setInfJump(s) featureState.InfJump = s end
+featureSetter.Tornado = function(s) setTornado(s) featureState.Tornado = s end
+featureSetter.Aimbot = function(s)
+    aimbotOn = s
+    featureState.Aimbot = s
+    aimApi.set(s)
+    setStatus(s and "Aimbot ON (U) • FOV " .. AIMBOT_FOV or "Aimbot OFF")
+    saveCfg()
+end
+featureSetter.SilentAim = function(s)
+    featureState.SilentAim = s
+    setSilentAim(s)
+end
+featureSetter.TriggerBot = function(s)
+    triggerBotOn = s
+    featureState.TriggerBot = s
+    triggerApi.set(s)
+    setStatus(s and "Trigger Bot ON (G)" or "Trigger Bot OFF")
+    saveCfg()
+end
 
 flyApi.clicked(function() toggleFeature("Fly") end)
-flingApi.clicked(function() toggleFeature("Fling") end)
 noclipApi.clicked(function() toggleFeature("Noclip") end)
 hackApi.clicked(function() toggleFeature("Speed") end)
 infApi.clicked(function() toggleFeature("InfJump") end)
 tfApi.clicked(function() doTargetFling(getAimedPlayer() or getNearestPlayer()) end)
+tornadoApi.clicked(function() toggleFeature("Tornado") end)
+aimApi.clicked(function() toggleFeature("Aimbot") end)
+silentApi.clicked(function() toggleFeature("SilentAim") end)
+triggerApi.clicked(function() toggleFeature("TriggerBot") end)
+
+aimCircleApi.clicked(function()
+    SHOW_FOV_CIRCLE = not SHOW_FOV_CIRCLE
+    aimCircleApi.set(SHOW_FOV_CIRCLE)
+    setStatus(SHOW_FOV_CIRCLE and "Круг FOV ON" or "Круг FOV OFF")
+    saveCfg()
+end)
+
+aimNpcApi.clicked(function()
+    AIM_AT_NPC = not AIM_AT_NPC
+    aimNpcApi.set(AIM_AT_NPC)
+    setStatus(AIM_AT_NPC and "Аим на NPC ON" or "Аим на NPC OFF")
+    saveCfg()
+end)
+
+autoShootApi.clicked(function()
+    AUTO_SHOOT = not AUTO_SHOOT
+    autoShootApi.set(AUTO_SHOOT)
+    setStatus(AUTO_SHOOT and "Auto Shoot ON" or "Auto Shoot OFF")
+    saveCfg()
+end)
+
+autoLosApi.clicked(function()
+    AUTO_SHOOT_CHECK_LOS = not AUTO_SHOOT_CHECK_LOS
+    autoLosApi.set(AUTO_SHOOT_CHECK_LOS)
+    setStatus(AUTO_SHOOT_CHECK_LOS and "Проверка LOS ON" or "Проверка LOS OFF")
+    saveCfg()
+end)
+
+autoLosCamApi.clicked(function()
+    AUTO_SHOOT_LOS_FROM_CAMERA = not AUTO_SHOOT_LOS_FROM_CAMERA
+    autoLosCamApi.set(AUTO_SHOOT_LOS_FROM_CAMERA)
+    setStatus(AUTO_SHOOT_LOS_FROM_CAMERA and "LOS от камеры" or "LOS от персонажа")
+    saveCfg()
+end)
+
+-- ============ KEYBINDS ============
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == AIMBOT_KEY then toggleFeature("Aimbot") end
+    if input.KeyCode == SILENT_KEY then toggleFeature("SilentAim") end
+    if input.KeyCode == TRIGGER_KEY then toggleFeature("TriggerBot") end
+end)
 
 -- ============ INPUT ROWS ============
 speedRow.OnApply(function(text, box)
@@ -957,391 +1881,102 @@ wsRow.OnApply(function(text, box)
     saveCfg()
 end)
 
--- ============ STRETCH RES (3:4 default) ============
-local stretchGui = Instance.new("ScreenGui")
-stretchGui.Name = "AgonyStretch"
-stretchGui.ResetOnSpawn = false
-stretchGui.DisplayOrder = 99
-stretchGui.IgnoreGuiInset = true
-stretchGui.Parent = player:WaitForChild("PlayerGui")
-
-local topBar = Instance.new("Frame")
-topBar.BackgroundColor3 = Color3.new(0, 0, 0)
-topBar.BorderSizePixel = 0
-topBar.Size = UDim2.new(1, 0, 0, 0)
-topBar.Position = UDim2.new(0, 0, 0, 0)
-topBar.ZIndex = 100
-topBar.Visible = false
-topBar.Parent = stretchGui
-
-local bottomBar = Instance.new("Frame")
-bottomBar.BackgroundColor3 = Color3.new(0, 0, 0)
-bottomBar.BorderSizePixel = 0
-bottomBar.Size = UDim2.new(1, 0, 0, 0)
-bottomBar.Position = UDim2.new(0, 0, 1, 0)
-bottomBar.AnchorPoint = Vector2.new(0, 1)
-bottomBar.ZIndex = 100
-bottomBar.Visible = false
-bottomBar.Parent = stretchGui
-
-local function parseRatio(str)
-    local w, h = string.match(str, "^(%d+):(%d+)$")
-    w = tonumber(w) h = tonumber(h)
-    if not w or not h or h == 0 then return 4, 3 end
-    return w, h
-end
-
-local function applyStretch()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    if not STRETCH.Enabled then
-        topBar.Visible = false
-        bottomBar.Visible = false
-        return
-    end
-    local rw, rh = parseRatio(STRETCH.Ratio)
-    local targetAspect = rw / rh
-    local verticalFov = 70
-    if targetAspect < 1 then
-        verticalFov = 70 / targetAspect
-    end
-    cam.FieldOfView = math.clamp(verticalFov, 30, 120)
-    topBar.Visible = false
-    bottomBar.Visible = false
-end
-
-local function setStretch(state)
-    STRETCH.Enabled = state
-    stretchApi.set(state)
-    applyStretch()
-    setStatus(state and ("Stretch ON (" .. STRETCH.Ratio .. ")") or "Stretch OFF")
-    saveCfg()
-end
-
-stretchApi.clicked(function()
-    setStretch(not STRETCH.Enabled)
-end)
-
-stretchRatioBtn.set(STRETCH.Ratio)
-stretchRatioBtn.clicked(function()
-    local list = { "3:4", "4:3", "16:9", "16:10", "21:9", "1:1" }
-    local idx = table.find(list, STRETCH.Ratio)
-    if idx and list[idx + 1] then
-        STRETCH.Ratio = list[idx + 1]
-    else
-        STRETCH.Ratio = list[1]
-    end
-    stretchRatioBtn.set(STRETCH.Ratio)
-    applyStretch()
-    setStatus("Aspect: " .. STRETCH.Ratio)
-    saveCfg()
-end)
-
-workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyStretch)
-
--- ============ AIMBOT (MOUSE MOVE, ALWAYS-ON, HEAD) ============
-local aimCircleGui = Instance.new("Frame")
-aimCircleGui.Name = "AimFovCircle"
-aimCircleGui.AnchorPoint = Vector2.new(0.5, 0.5)
-aimCircleGui.Position = UDim2.fromScale(0.5, 0.5)
-aimCircleGui.Size = UDim2.fromOffset(AIM.FOV * 2, AIM.FOV * 2)
-aimCircleGui.BackgroundTransparency = 1
-aimCircleGui.Visible = false
-aimCircleGui.ZIndex = 10
-aimCircleGui.Parent = screenGui
-local aimCircleCorner = Instance.new("UICorner")
-aimCircleCorner.CornerRadius = UDim.new(1, 0)
-aimCircleCorner.Parent = aimCircleGui
-local aimCircleStroke = Instance.new("UIStroke")
-aimCircleStroke.Color = THEME.accent.Aim
-aimCircleStroke.Thickness = 1.5
-aimCircleStroke.Transparency = 0.4
-aimCircleStroke.Parent = aimCircleGui
-
-local centerDot = Instance.new("Frame")
-centerDot.Name = "CenterDot"
-centerDot.AnchorPoint = Vector2.new(0.5, 0.5)
-centerDot.Position = UDim2.fromScale(0.5, 0.5)
-centerDot.Size = UDim2.fromOffset(4, 4)
-centerDot.BackgroundColor3 = THEME.accent.Aim
-centerDot.BorderSizePixel = 0
-centerDot.ZIndex = 11
-centerDot.Parent = screenGui
-local centerDotCorner = Instance.new("UICorner")
-centerDotCorner.CornerRadius = UDim.new(1, 0)
-centerDotCorner.Parent = centerDot
-
-local trigCircleGui = Instance.new("Frame")
-trigCircleGui.Name = "TrigFovCircle"
-trigCircleGui.AnchorPoint = Vector2.new(0.5, 0.5)
-trigCircleGui.Position = UDim2.fromScale(0.5, 0.5)
-trigCircleGui.Size = UDim2.fromOffset(TRIG.FOV * 2, TRIG.FOV * 2)
-trigCircleGui.BackgroundTransparency = 1
-trigCircleGui.Visible = false
-trigCircleGui.ZIndex = 10
-trigCircleGui.Parent = screenGui
-local trigCircleCorner = Instance.new("UICorner")
-trigCircleCorner.CornerRadius = UDim.new(1, 0)
-trigCircleCorner.Parent = trigCircleGui
-local trigCircleStroke = Instance.new("UIStroke")
-trigCircleStroke.Color = THEME.accent.Trig
-trigCircleStroke.Thickness = 1
-trigCircleStroke.Transparency = 0.5
-trigCircleStroke.Parent = trigCircleGui
-
-local function getScreenCenter()
-    local cam = workspace.CurrentCamera
-    if not cam then return Vector2.new(0, 0) end
-    local vp = cam.ViewportSize
-    return Vector2.new(vp.X / 2, vp.Y / 2)
-end
-
-local function updateCircles()
-    aimCircleGui.Visible = AIM.Enabled and AIM.Circle
-    aimCircleGui.Size = UDim2.fromOffset(AIM.FOV * 2, AIM.FOV * 2)
-    trigCircleGui.Visible = TRIG.Enabled
-    trigCircleGui.Size = UDim2.fromOffset(TRIG.FOV * 2, TRIG.FOV * 2)
-    local c = getScreenCenter()
-    aimCircleGui.Position = UDim2.fromOffset(c.X, c.Y)
-    trigCircleGui.Position = UDim2.fromOffset(c.X, c.Y)
-    centerDot.Visible = AIM.Enabled
-end
-
-local function getTargetInFOV(fov, maxDist)
-    local cam = workspace.CurrentCamera
-    if not cam then return nil end
-    local center = getScreenCenter()
-    local myRoot = getRoot()
-    local myPos = myRoot and myRoot.Position or cam.CFrame.Position
-    local best, bestScore = nil, math.huge
-
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character then
-            local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 then
-                local head = p.Character:FindFirstChild("Head")
-                if head then
-                    local dist = (head.Position - myPos).Magnitude
-                    if dist <= maxDist then
-                        local sp, onScreen = cam:WorldToScreenPoint(head.Position)
-                        if onScreen then
-                            local screenPos = Vector2.new(sp.X, sp.Y)
-                            local dCenter = (screenPos - center).Magnitude
-                            if dCenter <= fov then
-                                local score
-                                if AIM.Mode == "Nearest" then
-                                    score = dist
-                                elseif AIM.Mode == "Aim" then
-                                    score = dCenter
-                                elseif AIM.Mode == "LowHP" then
-                                    score = hum.Health
-                                else
-                                    score = dCenter
-                                end
-                                if score < bestScore then
-                                    bestScore = score
-                                    best = p
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return best
-end
-
--- Движение курсора к цели (executor API mousemoverel)
-local function moveMouseToTarget(target, dt)
-    local cam = workspace.CurrentCamera
-    if not cam or not target or not target.Character then return end
-    local head = target.Character:FindFirstChild("Head")
-    if not head then return end
-
-    local center = getScreenCenter()
-    local sp, onScreen = cam:WorldToScreenPoint(head.Position)
-    if not onScreen then return end
-    local screenPos = Vector2.new(sp.X, sp.Y)
-    local delta = screenPos - center
-    if delta.Magnitude < 1 then return end
-
-    local smooth = math.clamp(AIM.Smooth, 1, 50)
-    local move = delta / (smooth * 2)
-    if move.Magnitude > 80 then move = move.Unit * 80 end
-
-    if mousemoverel then
-        pcall(function() mousemoverel(move.X, move.Y) end)
-    else
-        pcall(function()
-            VirtualInputManager:SendMouseMovementEvent(move.X, move.Y, game)
-        end)
-    end
-end
-
--- ============ TRIGGER BOT ============
-local function fireMouseDown()
-    if VirtualInputManager then
-        pcall(function()
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-        end)
-    end
-end
-
-local function fireMouseUp()
-    if VirtualInputManager then
-        pcall(function()
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-        end)
-    end
-end
-
-local function triggerTick(dt)
-    if not TRIG.Enabled then
-        if TRIG.Holding then
-            fireMouseUp()
-            TRIG.Holding = false
-        end
-        return
-    end
-    local target = getTargetInFOV(TRIG.FOV, TRIG.MaxDist)
-    if not target then
-        if TRIG.Holding then
-            fireMouseUp()
-            TRIG.Holding = false
-        end
-        return
-    end
-    local now = tick() * 1000
-    if now - TRIG.LastFire < TRIG.Delay then return end
-    TRIG.LastFire = now
-
-    if TRIG.Hold then
-        if not TRIG.Holding then
-            fireMouseDown()
-            TRIG.Holding = true
-        end
-    else
-        fireMouseDown()
-        task.delay(0.03, fireMouseUp)
-    end
-end
-
--- Рендер-луп (always-on aim, mouse move)
-RunService.RenderStepped:Connect(function(dt)
-    if not AIM.Enabled then
-        AIM.Target = nil
-        updateCircles()
-    else
-        updateCircles()
-        local target = getTargetInFOV(AIM.FOV, AIM.MaxDist)
-        AIM.Target = target
-        if target then
-            moveMouseToTarget(target, dt)
-        end
-    end
-    triggerTick(dt)
-end)
-
-aimApi.clicked(function()
-    AIM.Enabled = not AIM.Enabled
-    aimApi.set(AIM.Enabled)
-    setStatus(AIM.Enabled and "Aimbot ON (HEAD, mouse)" or "Aimbot OFF")
-    updateCircles()
+aimFovRow.OnApply(function(text, box)
+    local v = tonumber(text)
+    if v and v >= 20 then AIMBOT_FOV = math.clamp(math.floor(v), 20, 400) end
+    box.Text = tostring(AIMBOT_FOV)
     saveCfg()
 end)
 
 aimSmoothRow.OnApply(function(text, box)
     local v = tonumber(text)
-    if v then AIM.Smooth = math.clamp(math.floor(v), 1, 50) end
-    box.Text = tostring(AIM.Smooth)
-    saveCfg()
-end)
-
-aimFovRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v then AIM.FOV = math.clamp(math.floor(v), 20, 1000) end
-    box.Text = tostring(AIM.FOV)
-    updateCircles()
+    if v and v >= 0.05 then AIMBOT_SMOOTH = math.clamp(v, 0.05, 1) end
+    box.Text = tostring(AIMBOT_SMOOTH)
     saveCfg()
 end)
 
 aimDistRow.OnApply(function(text, box)
     local v = tonumber(text)
-    if v then AIM.MaxDist = math.clamp(math.floor(v), 10, 10000) end
-    box.Text = tostring(AIM.MaxDist)
+    if v and v >= 50 then AIMBOT_MAX_DIST = math.clamp(math.floor(v), 50, 2000) end
+    box.Text = tostring(AIMBOT_MAX_DIST)
     saveCfg()
 end)
 
-aimModeBtn.set(AIM.Mode)
-aimModeBtn.clicked(function()
-    if AIM.Mode == "Nearest" then AIM.Mode = "Aim"
-    elseif AIM.Mode == "Aim" then AIM.Mode = "LowHP"
-    else AIM.Mode = "Nearest" end
-    aimModeBtn.set(AIM.Mode)
-    setStatus("Aim mode: " .. AIM.Mode)
-    saveCfg()
-end)
-
-aimCircleBtn.set(AIM.Circle and "ON" or "OFF")
-aimCircleBtn.clicked(function()
-    AIM.Circle = not AIM.Circle
-    aimCircleBtn.set(AIM.Circle and "ON" or "OFF")
-    updateCircles()
-    saveCfg()
-end)
-
--- Trigger UI
-trigApi.clicked(function()
-    TRIG.Enabled = not TRIG.Enabled
-    trigApi.set(TRIG.Enabled)
-    setStatus(TRIG.Enabled and "Trigger ON" or "Trigger OFF")
-    updateCircles()
-    saveCfg()
-end)
-
-trigFovRow.OnApply(function(text, box)
+silentFovRow.OnApply(function(text, box)
     local v = tonumber(text)
-    if v then TRIG.FOV = math.clamp(math.floor(v), 5, 500) end
-    box.Text = tostring(TRIG.FOV)
-    updateCircles()
+    if v and v >= 20 then SILENT_FOV = math.clamp(math.floor(v), 20, 400) end
+    box.Text = tostring(SILENT_FOV)
     saveCfg()
 end)
 
-trigDelayRow.OnApply(function(text, box)
+silentDistRow.OnApply(function(text, box)
     local v = tonumber(text)
-    if v then TRIG.Delay = math.clamp(math.floor(v), 0, 1000) end
-    box.Text = tostring(TRIG.Delay)
+    if v and v >= 50 then SILENT_MAX_DIST = math.clamp(math.floor(v), 50, 2000) end
+    box.Text = tostring(SILENT_MAX_DIST)
     saveCfg()
 end)
 
-trigDistRow.OnApply(function(text, box)
+triggerDelayRow.OnApply(function(text, box)
     local v = tonumber(text)
-    if v then TRIG.MaxDist = math.clamp(math.floor(v), 10, 10000) end
-    box.Text = tostring(TRIG.MaxDist)
+    if v and v >= 0.01 then TRIGGER_DELAY = math.clamp(v, 0.01, 1) end
+    box.Text = tostring(TRIGGER_DELAY)
     saveCfg()
 end)
 
-trigHoldBtn.set(TRIG.Hold and "ON" or "OFF")
-trigHoldBtn.clicked(function()
-    TRIG.Hold = not TRIG.Hold
-    trigHoldBtn.set(TRIG.Hold and "ON" or "OFF")
-    if not TRIG.Hold and TRIG.Holding then
-        fireMouseUp()
-        TRIG.Holding = false
-    end
+autoDelayRow.OnApply(function(text, box)
+    local v = tonumber(text)
+    if v and v >= 0.01 then AUTO_SHOOT_DELAY = math.clamp(v, 0.01, 1) end
+    box.Text = tostring(AUTO_SHOOT_DELAY)
     saveCfg()
 end)
 
--- ============ ESP / TRACERS / ANTI-FLING ============
+trRadRow.OnApply(function(text, box)
+    local v = tonumber(text)
+    if v and v >= 5 then tornadoRadius = math.clamp(math.floor(v), 5, 80) end
+    box.Text = tostring(tornadoRadius)
+    if tornadoOn then destroyTornado() startTornado() end
+    saveCfg()
+end)
+
+trHeightRow.OnApply(function(text, box)
+    local v = tonumber(text)
+    if v and v >= 10 then tornadoHeight = math.clamp(math.floor(v), 10, 150) end
+    box.Text = tostring(tornadoHeight)
+    if tornadoOn then destroyTornado() startTornado() end
+    saveCfg()
+end)
+
+trSpeedRow.OnApply(function(text, box)
+    local v = tonumber(text)
+    if v and v > 0 then tornadoSpeed = math.clamp(v, 0.2, 8) end
+    box.Text = tostring(tornadoSpeed)
+    saveCfg()
+end)
+
+trSpinRow.OnApply(function(text, box)
+    local v = tonumber(text)
+    if v and v >= 20 then tornadoSpin = math.clamp(math.floor(v), 20, 600) end
+    box.Text = tostring(tornadoSpin)
+    saveCfg()
+end)
+
+trCountRow.OnApply(function(text, box)
+    local v = tonumber(text)
+    if v and v >= 10 then tornadoMaxParts = math.clamp(math.floor(v), 10, 200) end
+    box.Text = tostring(tornadoMaxParts)
+    if tornadoOn then destroyTornado() startTornado() end
+    saveCfg()
+end)
+
+-- ============ ESP ============
 local function createHighlight(plr)
     if Anti.Highlights[plr] then return end
     local char = plr.Character
     if not char then return end
     local hl = Instance.new("Highlight")
-    hl.FillColor = Color3.fromRGB(255, 60, 160)
-    hl.FillTransparency = 0.65
-    hl.OutlineColor = Color3.fromRGB(255, 120, 200)
+    hl.FillColor = BLACK
+    hl.FillTransparency = 0.55
+    hl.OutlineColor = BLACK
     hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     hl.Adornee = char
     hl.Parent = screenGui
@@ -1373,6 +2008,7 @@ local function updateHighlights()
     end
 end
 
+-- ============ TRACERS ============
 local tracerContainer = Instance.new("Frame")
 tracerContainer.Size = UDim2.new(1, 0, 1, 0)
 tracerContainer.BackgroundTransparency = 1
@@ -1381,10 +2017,10 @@ tracerContainer.Parent = screenGui
 local function createTracer(plr)
     if Anti.TracerFrames[plr] then return Anti.TracerFrames[plr] end
     local line = Instance.new("Frame")
-    line.BackgroundColor3 = Color3.fromRGB(200, 100, 255)
+    line.BackgroundColor3 = BLACK
     line.BorderSizePixel = 0
     line.AnchorPoint = Vector2.new(0.5, 0.5)
-    line.BackgroundTransparency = 0.15
+    line.BackgroundTransparency = 0.1
     line.Parent = tracerContainer
     Anti.TracerFrames[plr] = line
     return line
@@ -1410,10 +2046,11 @@ local function updateTracers(dt)
     local vb = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y)
 
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character and Anti.FlingerMark[p] then
-            local head = p.Character:FindFirstChild("Head")
-            if head then
-                local pos, onScreen = cam:WorldToScreenPoint(head.Position)
+        if p ~= player and p.Character then
+            local targetPart = p.Character:FindFirstChild("HumanoidRootPart")
+                or p.Character:FindFirstChild("Head")
+            if targetPart then
+                local pos, onScreen = cam:WorldToViewportPoint(targetPart.Position)
                 local line = createTracer(p)
                 if onScreen then
                     local targetFrom = vb
@@ -1452,7 +2089,7 @@ local function updateTracers(dt)
     end
 end
 
--- ============ ANTI-FLING LOGIC ============
+-- ============ ANTI-FLING ============
 local function updateHistory(plr)
     if plr == player then return end
     local char = plr.Character
@@ -1481,7 +2118,7 @@ local function calculateScore(plr, myHRP)
     if mag > 100 then score += 50 end
     if mag > 300 then score += 100 end
     if mag > 800 then score += 150 end
-    return score + (Anti.AttemptCount[plr] or 0) * 20
+    return score
 end
 
 local function findAttacker(myHRP)
@@ -1518,52 +2155,10 @@ local function teleportBack()
     setStatus("ANTI-FLING: телепорт")
 end
 
-local function revenge(targetPlayer)
-    if Anti.Cooldown then return end
-    Anti.Cooldown = true
-    local tChar = targetPlayer.Character
-    local tHRP = tChar and tChar:FindFirstChild("HumanoidRootPart")
-    local myHRP = getRoot()
-    if not (tHRP and myHRP) then Anti.Cooldown = false return end
-    setStatus("REVENGE -> " .. targetPlayer.Name)
-
-    local rawDir = tHRP.Position - myHRP.Position
-    local flatDir = Vector3.new(rawDir.X, 0, rawDir.Z)
-    if flatDir.Magnitude < 1 then flatDir = Vector3.new(1, 0, 0) end
-    flatDir = flatDir.Unit
-
-    task.spawn(function()
-        local endTime = tick() + 4
-        while tick() < endTime do
-            if not (tChar and tChar.Parent and tHRP and tHRP.Parent) then break end
-            local chaosVel = Vector3.new(
-                flatDir.X * Anti.FlingPower + math.random(-Anti.FlingPower, Anti.FlingPower),
-                math.random(Anti.FlingPower, Anti.FlingPower * 2),
-                flatDir.Z * Anti.FlingPower + math.random(-Anti.FlingPower, Anti.FlingPower)
-            )
-            pcall(function() tHRP.AssemblyLinearVelocity = chaosVel end)
-            pcall(function()
-                tHRP.AssemblyAngularVelocity = Vector3.new(
-                    math.random(-300, 300), math.random(-300, 300), math.random(-300, 300)
-                )
-            end)
-            RunService.Heartbeat:Wait()
-        end
-    end)
-    task.wait(5)
-    Anti.Cooldown = false
-end
-
--- ============ ANTI-FLING UI ============
 antiApi.clicked(function()
     Anti.AntiFling = not Anti.AntiFling
     antiApi.set(Anti.AntiFling)
     setStatus(Anti.AntiFling and "Anti-Fling ON" or "Anti-Fling OFF")
-    saveCfg()
-end)
-revApi.clicked(function()
-    Anti.Revenge = not Anti.Revenge
-    revApi.set(Anti.Revenge)
     saveCfg()
 end)
 espApi.clicked(function()
@@ -1576,17 +2171,10 @@ trcApi.clicked(function()
     trcApi.set(Anti.Tracers)
     saveCfg()
 end)
-attApi.clicked(function()
-    Anti.Attempts = not Anti.Attempts
-    attApi.set(Anti.Attempts)
-    saveCfg()
-end)
 
 antiApi.set(true)
-revApi.set(true)
 espApi.set(true)
 trcApi.set(true)
-attApi.set(true)
 
 -- ============ MAIN LOOPS ============
 RunService.RenderStepped:Connect(function(dt)
@@ -1629,14 +2217,10 @@ RunService.Heartbeat:Connect(function()
         lastFD = now
         local attacker = findAttacker(hrp)
         if attacker then
-            Anti.AttemptCount[attacker] = (Anti.AttemptCount[attacker] or 0) + 1
             Anti.FlingerMark[attacker] = tick()
             Anti.LastAttacker = attacker
         end
         teleportBack()
-        if Anti.Revenge and not Anti.Cooldown and attacker then
-            task.spawn(function() revenge(attacker) end)
-        end
     end
 end)
 
@@ -1644,7 +2228,7 @@ end)
 do
     local infoBar = Instance.new("Frame")
     infoBar.AnchorPoint = Vector2.new(0.5, 0)
-    infoBar.Position = UDim2.new(0.5, 0, 0, 6)
+    infoBar.Position = UDim2.new(0.5, 0, 0, 5)
     infoBar.Size = UDim2.fromOffset(0, 26)
     infoBar.AutomaticSize = Enum.AutomaticSize.X
     local infoCap = Instance.new("UISizeConstraint")
@@ -1718,9 +2302,9 @@ do
     local nameLbl = makePart(5, THEME.text)
 
     local infoStroke = Instance.new("UIStroke")
-    infoStroke.Color = Color3.fromRGB(90, 60, 140)
-    infoStroke.Thickness = 1
-    infoStroke.Transparency = 0.3
+    infoStroke.Color = Color3.fromRGB(0, 0, 0)
+    infoStroke.Thickness = 2
+    infoStroke.Transparency = 0
     infoStroke.Parent = infoBar
 
     local fpsFrames, fpsTime, fpsValue = 0, 0, 0
@@ -1760,30 +2344,29 @@ end
 player.CharacterAdded:Connect(function(char)
     cleanupPhysics()
     unbindFlyControls()
-    flying, flingOn, noclipOn, speedHackOn, infJumpOn, targetFlingOn = false, false, false, false, false, false
-    featureState.Fly, featureState.Fling, featureState.Noclip, featureState.Speed, featureState.InfJump, featureState.TFling = false, false, false, false, false, false
+    restoreFlyAnim()
+    flying, noclipOn, speedHackOn, infJumpOn, targetFlingOn = false, false, false, false, false
+    featureState.Fly, featureState.Noclip, featureState.Speed, featureState.InfJump, featureState.TFling = false, false, false, false, false
     flyApi.set(false)
-    flingApi.set(false)
     noclipApi.set(false)
     hackApi.set(false)
     infApi.set(false)
     tfApi.set(false)
-    if TRIG.Holding then
-        fireMouseUp()
-        TRIG.Holding = false
+    if tornadoOn then
+        task.wait(0.5)
+        destroyTornado()
+        startTornado()
     end
     setStatus("Респавн • защита активна")
     task.wait(1)
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if hrp then Anti.SafePos = hrp.Position end
-    applyStretch()
 end)
 
 Players.PlayerRemoving:Connect(function(plr)
     removeHighlight(plr)
     removeTracer(plr)
     Anti.FlingerMark[plr] = nil
-    Anti.AttemptCount[plr] = nil
     Anti.Scores[plr] = nil
     Anti.VelHistory[plr] = nil
     tracerTargets[plr] = nil
@@ -1794,35 +2377,44 @@ end)
 do
     speedRow.box.Text = tostring(flySpeed)
     wsRow.box.Text = tostring(SPEED_MULT)
-    aimSmoothRow.box.Text = tostring(AIM.Smooth)
-    aimFovRow.box.Text = tostring(AIM.FOV)
-    aimDistRow.box.Text = tostring(AIM.MaxDist)
-    trigFovRow.box.Text = tostring(TRIG.FOV)
-    trigDelayRow.box.Text = tostring(TRIG.Delay)
-    trigDistRow.box.Text = tostring(TRIG.MaxDist)
-    aimApi.set(AIM.Enabled)
-    trigApi.set(TRIG.Enabled)
-    trigHoldBtn.set(TRIG.Hold and "ON" or "OFF")
-    stretchApi.set(STRETCH.Enabled)
-    stretchRatioBtn.set(STRETCH.Ratio)
-    updateCircles()
-    applyStretch()
+    aimFovRow.box.Text = tostring(AIMBOT_FOV)
+    aimSmoothRow.box.Text = tostring(AIMBOT_SMOOTH)
+    aimDistRow.box.Text = tostring(AIMBOT_MAX_DIST)
+    silentFovRow.box.Text = tostring(SILENT_FOV)
+    silentDistRow.box.Text = tostring(SILENT_MAX_DIST)
+    triggerDelayRow.box.Text = tostring(TRIGGER_DELAY)
+    autoDelayRow.box.Text = tostring(AUTO_SHOOT_DELAY)
+    trRadRow.box.Text = tostring(tornadoRadius)
+    trHeightRow.box.Text = tostring(tornadoHeight)
+    trSpeedRow.box.Text = tostring(tornadoSpeed)
+    trSpinRow.box.Text = tostring(tornadoSpin)
+    trCountRow.box.Text = tostring(tornadoMaxParts)
+    refreshIgnoreBox()
+    aimCircleApi.set(SHOW_FOV_CIRCLE)
+    aimNpcApi.set(AIM_AT_NPC)
+    autoShootApi.set(AUTO_SHOOT)
+    autoLosApi.set(AUTO_SHOOT_CHECK_LOS)
+    autoLosCamApi.set(AUTO_SHOOT_LOS_FROM_CAMERA)
+    autoAimBtnPicker.set(AUTO_SHOOT_AIM_BUTTON)
+    autoFireBtnPicker.set(AUTO_SHOOT_FIRE_BUTTON)
 
     if type(savedStates) == "table" then
         if savedStates.Anti == false then Anti.AntiFling = false antiApi.set(false) end
-        if savedStates.Revenge == false then Anti.Revenge = false revApi.set(false) end
         if savedStates.ESP == false then Anti.ESP = false espApi.set(false) end
         if savedStates.Tracers == false then Anti.Tracers = false trcApi.set(false) end
-        if savedStates.Counter == false then Anti.Attempts = false attApi.set(false) end
         task.delay(2, function()
             pcall(function()
                 if savedStates.InfJump then setInfJump(true) end
                 if savedStates.Noclip then setNoclip(true) end
                 if savedStates.Speed then setSpeedHack(true) end
+                if savedStates.Tornado then setTornado(true) end
+                if savedStates.Aimbot then toggleFeature("Aimbot") end
+                if savedStates.SilentAim then toggleFeature("SilentAim") end
+                if savedStates.TriggerBot then toggleFeature("TriggerBot") end
             end)
         end)
     end
-    setStatus("AGONY loaded • always-on aim (mouse) • stretch 3:4")
+    setStatus("Настройки загружены")
 end
 
-print("[AGONY] loaded | RShift — скрыть | Aimbot always-on (Head, mouse) | Stretch 3:4 | конфиг: " .. CFG_FILE)
+print("[AGONY v16] + Аим на NPC | Y — Silent | G — Trigger | U — Aimbot | T — Tornado | конфиг: " .. CFG_FILE)
