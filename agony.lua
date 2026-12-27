@@ -2,7 +2,7 @@
     AGONY HUB (LocalScript -> StarterPlayerScripts)
     Тёмно-фиолетовая тема
     Фичи: Fly, Fling, Noclip, ESP, Tracers, Speed, InfJump, TFling, Anti-Fling,
-          Aimbot (always-on, head, camera lock, smooth/FOV, center dot),
+          Aimbot (mouse move, always-on, head, smooth/FOV/center dot),
           Trigger Bot, Stretch Res (3:4 по умолчанию)
 ]]
 
@@ -37,7 +37,7 @@ local TOUCH_BOOST = 3000
 local targetFlingOn = false
 local targetFlingPlayer = nil
 
--- Aimbot (always-on, head only)
+-- Aimbot (always-on, head only, mouse move)
 local AIM = {
     Enabled = false,
     Smooth = 6,
@@ -62,8 +62,7 @@ local TRIG = {
 -- Stretch Res
 local STRETCH = {
     Enabled = false,
-    Ratio = "3:4", -- строкой, парсим в числа
-    Scale = 1,     -- вычисляется
+    Ratio = "3:4",
 }
 
 -- Anti-Fling
@@ -959,7 +958,6 @@ wsRow.OnApply(function(text, box)
 end)
 
 -- ============ STRETCH RES (3:4 default) ============
-local stretchOverlayTop, stretchOverlayBottom
 local stretchGui = Instance.new("ScreenGui")
 stretchGui.Name = "AgonyStretch"
 stretchGui.ResetOnSpawn = false
@@ -996,42 +994,20 @@ end
 local function applyStretch()
     local cam = workspace.CurrentCamera
     if not cam then return end
-    local vp = cam.ViewportSize
     if not STRETCH.Enabled then
         topBar.Visible = false
         bottomBar.Visible = false
-        cam.FieldOfView = 70
         return
     end
     local rw, rh = parseRatio(STRETCH.Ratio)
-    -- желаемое соотношение: rw / rh
-    -- экран: vp.X / vp.Y
     local targetAspect = rw / rh
-    local currentAspect = vp.X / vp.Y
-    if currentAspect > targetAspect then
-        -- экран шире, чем нужно: добавляем чёрные полосы по бокам? 
-        -- Для 3:4 (уже) — полосы сверху/снизу не нужны, наоборот: 
-        -- "растяг" в шутерах = вертикальный FOV больше, картинка вытянута.
-        -- Реализуем через уменьшение FOV по вертикали/горизонтали:
-        -- Проще: меняем FieldOfView так, чтобы вертикальный FOV увеличился.
-        cam.FieldOfView = 70
-        topBar.Visible = false
-        bottomBar.Visible = false
-    else
-        cam.FieldOfView = 70
-        topBar.Visible = false
-        bottomBar.Visible = false
-    end
-    -- Дополнительно: растягиваем через UIScale? Нет, растяг в Roblox —
-    -- это в основном изменение FOV и соотношения сторон окна.
-    -- Поэтому:
-    -- 1) Меняем FOV: для 3:4 делаем FOV по вертикали больше.
     local verticalFov = 70
     if targetAspect < 1 then
-        -- 3:4 = 0.75, вертикальный FOV больше
         verticalFov = 70 / targetAspect
     end
     cam.FieldOfView = math.clamp(verticalFov, 30, 120)
+    topBar.Visible = false
+    bottomBar.Visible = false
 end
 
 local function setStretch(state)
@@ -1063,7 +1039,7 @@ end)
 
 workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyStretch)
 
--- ============ AIMBOT (ALWAYS-ON, HEAD, CAMERA, CENTER FIX) ============
+-- ============ AIMBOT (MOUSE MOVE, ALWAYS-ON, HEAD) ============
 local aimCircleGui = Instance.new("Frame")
 aimCircleGui.Name = "AimFovCircle"
 aimCircleGui.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1176,42 +1152,31 @@ local function getTargetInFOV(fov, maxDist)
     return best
 end
 
-local savedCamType = Enum.CameraType.Custom
-local camLocked = false
-
-local function lockCamera()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    if not camLocked then
-        savedCamType = cam.CameraType
-        camLocked = true
-    end
-    cam.CameraType = Enum.CameraType.Scriptable
-end
-
-local function unlockCamera()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    if camLocked then
-        cam.CameraType = savedCamType
-        camLocked = false
-    end
-end
-
-local function aimAtHead(target, dt)
+-- Движение курсора к цели (executor API mousemoverel)
+local function moveMouseToTarget(target, dt)
     local cam = workspace.CurrentCamera
     if not cam or not target or not target.Character then return end
     local head = target.Character:FindFirstChild("Head")
     if not head then return end
 
-    local camPos = cam.CFrame.Position
-    local goalCF = CFrame.lookAt(camPos, head.Position)
+    local center = getScreenCenter()
+    local sp, onScreen = cam:WorldToScreenPoint(head.Position)
+    if not onScreen then return end
+    local screenPos = Vector2.new(sp.X, sp.Y)
+    local delta = screenPos - center
+    if delta.Magnitude < 1 then return end
 
     local smooth = math.clamp(AIM.Smooth, 1, 50)
-    local alpha = 1 - math.exp(-10 / smooth * math.max(dt, 0.001) * 60)
-    alpha = math.clamp(alpha, 0.01, 1)
+    local move = delta / (smooth * 2)
+    if move.Magnitude > 80 then move = move.Unit * 80 end
 
-    cam.CFrame = cam.CFrame:Lerp(goalCF, alpha)
+    if mousemoverel then
+        pcall(function() mousemoverel(move.X, move.Y) end)
+    else
+        pcall(function()
+            VirtualInputManager:SendMouseMovementEvent(move.X, move.Y, game)
+        end)
+    end
 end
 
 -- ============ TRIGGER BOT ============
@@ -1262,21 +1227,17 @@ local function triggerTick(dt)
     end
 end
 
--- Рендер-луп (always-on aim)
+-- Рендер-луп (always-on aim, mouse move)
 RunService.RenderStepped:Connect(function(dt)
     if not AIM.Enabled then
         AIM.Target = nil
-        unlockCamera()
         updateCircles()
     else
         updateCircles()
         local target = getTargetInFOV(AIM.FOV, AIM.MaxDist)
         AIM.Target = target
         if target then
-            lockCamera()
-            aimAtHead(target, dt)
-        else
-            unlockCamera()
+            moveMouseToTarget(target, dt)
         end
     end
     triggerTick(dt)
@@ -1285,8 +1246,7 @@ end)
 aimApi.clicked(function()
     AIM.Enabled = not AIM.Enabled
     aimApi.set(AIM.Enabled)
-    setStatus(AIM.Enabled and "Aimbot ON (HEAD)" or "Aimbot OFF")
-    if not AIM.Enabled then unlockCamera() end
+    setStatus(AIM.Enabled and "Aimbot ON (HEAD, mouse)" or "Aimbot OFF")
     updateCircles()
     saveCfg()
 end)
@@ -1812,7 +1772,6 @@ player.CharacterAdded:Connect(function(char)
         fireMouseUp()
         TRIG.Holding = false
     end
-    unlockCamera()
     setStatus("Респавн • защита активна")
     task.wait(1)
     local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -1863,7 +1822,7 @@ do
             end)
         end)
     end
-    setStatus("AGONY loaded • always-on aim • stretch 3:4")
+    setStatus("AGONY loaded • always-on aim (mouse) • stretch 3:4")
 end
 
-print("[AGONY] loaded | RShift — скрыть | Aimbot always-on (Head) | Stretch 3:4 | конфиг: " .. CFG_FILE)
+print("[AGONY] loaded | RShift — скрыть | Aimbot always-on (Head, mouse) | Stretch 3:4 | конфиг: " .. CFG_FILE)
