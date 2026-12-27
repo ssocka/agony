@@ -2,7 +2,7 @@
     AGONY HUB (LocalScript -> StarterPlayerScripts)
     Тёмно-фиолетовая тема
     Фичи: Fly, Fling, Noclip, ESP, Tracers, Speed, InfJump, TFling, Anti-Fling,
-          Aimbot (mouse move, smooth/FOV/part/key=U), Trigger Bot (FOV/delay/hold)
+          Aimbot (always-on, head, camera lock, smooth/FOV), Trigger Bot
 ]]
 
 local Players = game:GetService("Players")
@@ -36,14 +36,12 @@ local TOUCH_BOOST = 3000
 local targetFlingOn = false
 local targetFlingPlayer = nil
 
--- Aimbot
+-- Aimbot (always-on, head only)
 local AIM = {
     Enabled = false,
     Smooth = 6,
     FOV = 180,
     Mode = "Nearest",
-    Part = "Head",
-    Key = "U",
     Circle = true,
     MaxDist = 2000,
     Target = nil,
@@ -99,8 +97,7 @@ local function saveCfg()
             wsMult = SPEED_MULT,
             aim = {
                 Enabled = AIM.Enabled, Smooth = AIM.Smooth, FOV = AIM.FOV,
-                Mode = AIM.Mode, Part = AIM.Part, Key = AIM.Key,
-                Circle = AIM.Circle, MaxDist = AIM.MaxDist,
+                Mode = AIM.Mode, Circle = AIM.Circle, MaxDist = AIM.MaxDist,
             },
             trig = {
                 Enabled = TRIG.Enabled, FOV = TRIG.FOV, Delay = TRIG.Delay,
@@ -136,8 +133,6 @@ local function loadCfg()
             if type(a.Smooth) == "number" then AIM.Smooth = math.clamp(math.floor(a.Smooth), 1, 50) end
             if type(a.FOV) == "number" then AIM.FOV = math.clamp(math.floor(a.FOV), 20, 1000) end
             if a.Mode == "Nearest" or a.Mode == "Aim" or a.Mode == "LowHP" then AIM.Mode = a.Mode end
-            if a.Part == "Head" or a.Part == "Torso" then AIM.Part = a.Part end
-            if type(a.Key) == "string" then AIM.Key = a.Key end
             if type(a.Circle) == "boolean" then AIM.Circle = a.Circle end
             if type(a.MaxDist) == "number" then AIM.MaxDist = math.clamp(math.floor(a.MaxDist), 10, 10000) end
         end
@@ -545,14 +540,12 @@ local infApi = makeToggle(content, "Infinite Jump", THEME.accent.InfJump)
 local speedRow = makeInputRow(content, "Fly speed", flySpeed)
 local wsRow = makeInputRow(content, "WS множитель", SPEED_MULT)
 
-makeSectionLabel(content, "AIMBOT")
+makeSectionLabel(content, "AIMBOT (HEAD)")
 local aimApi = makeToggle(content, "Aimbot", THEME.accent.Aim)
 local aimSmoothRow = makeInputRow(content, "Smooth", AIM.Smooth)
 local aimFovRow = makeInputRow(content, "FOV", AIM.FOV)
 local aimDistRow = makeInputRow(content, "Max dist", AIM.MaxDist)
 local aimModeBtn = makeButtonRow(content, "Target mode", THEME.accent.Aim)
-local aimPartBtn = makeButtonRow(content, "Part", THEME.accent.Aim)
-local aimKeyBtn = makeButtonRow(content, "Aim key", THEME.accent.Aim)
 local aimCircleBtn = makeButtonRow(content, "FOV circle", THEME.accent.Aim)
 
 makeSectionLabel(content, "TRIGGER BOT")
@@ -943,7 +936,7 @@ wsRow.OnApply(function(text, box)
     saveCfg()
 end)
 
--- ============ AIMBOT (MOUSE MOVE) ============
+-- ============ AIMBOT (ALWAYS-ON, HEAD, CAMERA) ============
 local aimCircleGui = Instance.new("Frame")
 aimCircleGui.Name = "AimFovCircle"
 aimCircleGui.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -998,24 +991,24 @@ local function updateCircles()
     trigCircleGui.Position = UDim2.fromOffset(c.X, c.Y)
 end
 
-local function getTargetInFOV(fov, maxDist, partMode)
+-- всегда ищем голову
+local function getTargetInFOV(fov, maxDist)
     local cam = workspace.CurrentCamera
     if not cam then return nil end
     local center = getScreenCenter()
     local myRoot = getRoot()
     local myPos = myRoot and myRoot.Position or cam.CFrame.Position
     local best, bestScore = nil, math.huge
-    local partName = partMode == "Head" and "Head" or "HumanoidRootPart"
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= player and p.Character then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
             if hum and hum.Health > 0 then
-                local part = p.Character:FindFirstChild(partName)
-                if part then
-                    local dist = (part.Position - myPos).Magnitude
+                local head = p.Character:FindFirstChild("Head")
+                if head then
+                    local dist = (head.Position - myPos).Magnitude
                     if dist <= maxDist then
-                        local sp, onScreen = cam:WorldToScreenPoint(part.Position)
+                        local sp, onScreen = cam:WorldToScreenPoint(head.Position)
                         if onScreen then
                             local screenPos = Vector2.new(sp.X, sp.Y)
                             local dCenter = (screenPos - center).Magnitude
@@ -1044,59 +1037,50 @@ local function getTargetInFOV(fov, maxDist, partMode)
     return best
 end
 
--- Движение курсора к цели (executor API mousemoverel + fallback)
-local function moveMouseToTarget(target, dt)
+-- Камера в Scriptable, чтобы CFrame не перетирался движком (1-е лицо)
+local savedCamType = Enum.CameraType.Custom
+local camLocked = false
+
+local function lockCamera()
     local cam = workspace.CurrentCamera
-    if not cam or not target or not target.Character then return end
-    local partName = AIM.Part == "Head" and "Head" or "HumanoidRootPart"
-    local part = target.Character:FindFirstChild(partName)
-    if not part then return end
+    if not cam then return end
+    if not camLocked then
+        savedCamType = cam.CameraType
+        camLocked = true
+    end
+    cam.CameraType = Enum.CameraType.Scriptable
+end
 
-    local center = getScreenCenter()
-    local sp = cam:WorldToScreenPoint(part.Position)
-    local screenPos = Vector2.new(sp.X, sp.Y)
-    local delta = screenPos - center
-    if delta.Magnitude < 1 then return end
-
-    local smooth = math.clamp(AIM.Smooth, 1, 50)
-    local move = delta / (smooth * 2)
-    if move.Magnitude > 80 then move = move.Unit * 80 end
-
-    if mousemoverel then
-        pcall(function() mousemoverel(move.X, move.Y) end)
-    else
-        pcall(function()
-            VirtualInputManager:SendMouseMovementEvent(move.X, move.Y, game)
-        end)
+local function unlockCamera()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    if camLocked then
+        cam.CameraType = savedCamType
+        camLocked = false
     end
 end
 
-local aimHolding = false
-UserInputService.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if AIM.Enabled and input.KeyCode == Enum.KeyCode[AIM.Key] then
-        aimHolding = true
-    end
-end)
-UserInputService.InputEnded:Connect(function(input)
-    if input.KeyCode == Enum.KeyCode[AIM.Key] then
-        aimHolding = false
-    end
-end)
+local function aimAtHead(target, dt)
+    local cam = workspace.CurrentCamera
+    if not cam or not target or not target.Character then return end
+    local head = target.Character:FindFirstChild("Head")
+    if not head then return end
+
+    local camPos = cam.CFrame.Position
+    local goalCF = CFrame.lookAt(camPos, head.Position)
+
+    local smooth = math.clamp(AIM.Smooth, 1, 50)
+    local alpha = 1 - math.exp(-10 / smooth * math.max(dt, 0.001) * 60)
+    alpha = math.clamp(alpha, 0.01, 1)
+
+    cam.CFrame = cam.CFrame:Lerp(goalCF, alpha)
+end
 
 -- ============ TRIGGER BOT ============
 local function fireMouseDown()
     if VirtualInputManager then
         pcall(function()
             VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-        end)
-    else
-        pcall(function()
-            ContextActionService:BindAction("AgonyFire", function(_, state)
-                return state == Enum.UserInputState.Begin and Enum.ContextActionResult.Sink
-                    or Enum.ContextActionResult.Pass
-            end, false, Enum.UserInputType.MouseButton1)
-            ContextActionService:UnbindAction("AgonyFire")
         end)
     end
 end
@@ -1117,7 +1101,7 @@ local function triggerTick(dt)
         end
         return
     end
-    local target = getTargetInFOV(TRIG.FOV, TRIG.MaxDist, AIM.Part)
+    local target = getTargetInFOV(TRIG.FOV, TRIG.MaxDist)
     if not target then
         if TRIG.Holding then
             fireMouseUp()
@@ -1140,21 +1124,21 @@ local function triggerTick(dt)
     end
 end
 
--- Рендер-луп
+-- Рендер-луп (always-on aim)
 RunService.RenderStepped:Connect(function(dt)
     if not AIM.Enabled then
         AIM.Target = nil
+        unlockCamera()
         updateCircles()
     else
         updateCircles()
-        if aimHolding then
-            local target = getTargetInFOV(AIM.FOV, AIM.MaxDist, AIM.Part)
-            AIM.Target = target
-            if target then
-                moveMouseToTarget(target, dt)
-            end
+        local target = getTargetInFOV(AIM.FOV, AIM.MaxDist)
+        AIM.Target = target
+        if target then
+            lockCamera()
+            aimAtHead(target, dt)
         else
-            AIM.Target = nil
+            unlockCamera()
         end
     end
     triggerTick(dt)
@@ -1163,7 +1147,8 @@ end)
 aimApi.clicked(function()
     AIM.Enabled = not AIM.Enabled
     aimApi.set(AIM.Enabled)
-    setStatus(AIM.Enabled and "Aimbot ON" or "Aimbot OFF")
+    setStatus(AIM.Enabled and "Aimbot ON (HEAD)" or "Aimbot OFF")
+    if not AIM.Enabled then unlockCamera() end
     updateCircles()
     saveCfg()
 end)
@@ -1197,26 +1182,6 @@ aimModeBtn.clicked(function()
     else AIM.Mode = "Nearest" end
     aimModeBtn.set(AIM.Mode)
     setStatus("Aim mode: " .. AIM.Mode)
-    saveCfg()
-end)
-
-aimPartBtn.set(AIM.Part)
-aimPartBtn.clicked(function()
-    AIM.Part = AIM.Part == "Head" and "Torso" or "Head"
-    aimPartBtn.set(AIM.Part)
-    setStatus("Aim part: " .. AIM.Part)
-    saveCfg()
-end)
-
-aimKeyBtn.set(AIM.Key)
-aimKeyBtn.clicked(function()
-    local cycle = { "U", "E", "Q", "R", "F", "C", "X", "Z", "V" }
-    local idx = table.find(cycle, AIM.Key)
-    local key
-    if idx and cycle[idx + 1] then key = cycle[idx + 1] else key = cycle[1] end
-    AIM.Key = key
-    aimKeyBtn.set(AIM.Key)
-    setStatus("Aim key: " .. AIM.Key)
     saveCfg()
 end)
 
@@ -1709,6 +1674,7 @@ player.CharacterAdded:Connect(function(char)
         fireMouseUp()
         TRIG.Holding = false
     end
+    unlockCamera()
     setStatus("Респавн • защита активна")
     task.wait(1)
     local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -1755,7 +1721,7 @@ do
             end)
         end)
     end
-    setStatus("AGONY loaded • Aim key U")
+    setStatus("AGONY loaded • always-on aim")
 end
 
-print("[AGONY] loaded | RShift — скрыть | Aim key: U | конфиг: " .. CFG_FILE)
+print("[AGONY] loaded | RShift — скрыть | Aimbot always-on (Head) | конфиг: " .. CFG_FILE)
