@@ -1,8 +1,5 @@
 --[[
     AGONY HUB v16 (LocalScript -> StarterPlayerScripts)
-    + Наводка на NPC (модели с Humanoid в workspace)
-    Auto Reload убран, Trigger Bot на месте
-    Silent Aim + красная обводка + LOS + Auto Shoot ПКМ->ЛКМ
 ]]
 
 local Players = game:GetService("Players")
