@@ -1,5 +1,5 @@
 --[[
-    AGONY HUB v16 (LocalScript -> StarterPlayerScripts)
+    AGONY
 ]]
 
 local Players = game:GetService("Players")
@@ -18,30 +18,25 @@ local flySpeed = 60
 local noclipOn = false
 local speedHackOn = false
 local infJumpOn = false
-
 local SPEED_MULT = 6.25
 local JUMP_MULT = 1.4
 local DEFAULT_WALKSPEED = 16
 local DEFAULT_JUMPPOWER = 50
-
 local FLING_SPIN = 10000
 local TOUCH_BOOST = 3000
-
 local targetFlingOn = false
 local targetFlingPlayer = nil
 
--- Aimbot
+-- Aimbot (ИСПРАВЛЕН)
 local aimbotOn = false
 local AIMBOT_KEY = Enum.KeyCode.U
 local AIMBOT_FOV = 180
-local AIMBOT_SMOOTH = 0.1
 local AIMBOT_MAX_DIST = 1000
+local AIMBOT_STEPS = 4          -- сколько частей mousemoverel за один проход
+local AIMBOT_DELAY = 0.02       -- пауза между шагами (сек)
 local aimbotTarget = nil
-local AIMBOT_IGNORE = {
-    ["andrey98877"] = true,
-}
+local AIMBOT_IGNORE = { ["andrey98877"] = true }
 local RIVALS_HEAD = "HitboxHead"
-local RIVALS_BODY = "HitboxBody"
 local SHOW_FOV_CIRCLE = true
 
 -- NPC
@@ -64,18 +59,12 @@ local triggerBotOn = false
 local TRIGGER_KEY = Enum.KeyCode.G
 local TRIGGER_DELAY = 0.06
 local triggerTimer = 0
-local triggerTarget = nil
 
--- Авто-стрельба
-local AUTO_SHOOT = true
-local AUTO_SHOOT_AIM_BUTTON = Enum.UserInputType.MouseButton2
-local AUTO_SHOOT_FIRE_BUTTON = Enum.UserInputType.MouseButton1
-local AUTO_SHOOT_DELAY = 0.08
-local AUTO_SHOOT_CHECK_LOS = true
-local AUTO_SHOOT_LOS_FROM_CAMERA = true
-local autoShootStage = 0
-local autoShootTimer = 0
-local autoShootTarget = nil
+-- Auto Reload
+local autoReloadOn = false
+local AUTO_RELOAD_KEY = Enum.KeyCode.R
+local AUTO_RELOAD_THRESHOLD = 1
+local autoReloadTimer = 0
 
 -- Tornado
 local tornadoOn = false
@@ -90,22 +79,13 @@ local tornadoGrounded = {}
 
 -- Anti-Fling
 local Anti = {
-    AntiFling = true,
-    ESP = true,
-    Tracers = true,
-    MaxVelocity = 150,
-    DetectionRange = 30,
-    Cooldown = false,
-    SafePos = nil,
-    LastAttacker = nil,
-    Highlights = {},
-    TracerFrames = {},
-    FlingerMark = {},
-    VelHistory = {},
-    Scores = {},
+    AntiFling = true, ESP = true, Tracers = true,
+    MaxVelocity = 150, DetectionRange = 30, Cooldown = false,
+    SafePos = nil, LastAttacker = nil,
+    Highlights = {}, TracerFrames = {}, FlingerMark = {},
+    VelHistory = {}, Scores = {},
 }
 
--- Binds
 local BINDS = {
     Fly = "P", Noclip = "N", Speed = "J",
     TFling = "U", InfJump = "H", Tornado = "T",
@@ -121,42 +101,23 @@ local function saveCfg()
             if v then ignore[#ignore + 1] = k end
         end
         writefile(CFG_FILE, HttpService:JSONEncode({
-            binds = BINDS,
-            flySpeed = flySpeed,
-            wsMult = SPEED_MULT,
+            binds = BINDS, flySpeed = flySpeed, wsMult = SPEED_MULT,
             aimbot = {
-                fov = AIMBOT_FOV,
-                smooth = AIMBOT_SMOOTH,
-                maxDist = AIMBOT_MAX_DIST,
-                ignore = ignore,
-                showCircle = SHOW_FOV_CIRCLE,
+                fov = AIMBOT_FOV, maxDist = AIMBOT_MAX_DIST,
+                ignore = ignore, showCircle = SHOW_FOV_CIRCLE,
                 aimAtNPC = AIM_AT_NPC,
-                autoShoot = AUTO_SHOOT,
-                autoAimButton = AUTO_SHOOT_AIM_BUTTON.Name,
-                autoFireButton = AUTO_SHOOT_FIRE_BUTTON.Name,
-                autoDelay = AUTO_SHOOT_DELAY,
-                autoLOS = AUTO_SHOOT_CHECK_LOS,
-                autoLOSCamera = AUTO_SHOOT_LOS_FROM_CAMERA,
             },
-            silent = {
-                fov = SILENT_FOV,
-                maxDist = SILENT_MAX_DIST,
-            },
-            trigger = {
-                delay = TRIGGER_DELAY,
-            },
+            silent = { fov = SILENT_FOV, maxDist = SILENT_MAX_DIST },
+            trigger = { delay = TRIGGER_DELAY },
             tornado = {
-                radius = tornadoRadius,
-                height = tornadoHeight,
-                speed = tornadoSpeed,
-                spin = tornadoSpin,
-                maxParts = tornadoMaxParts,
+                radius = tornadoRadius, height = tornadoHeight,
+                speed = tornadoSpeed, spin = tornadoSpin, maxParts = tornadoMaxParts,
             },
             states = {
-                Fly = flying, Noclip = noclipOn,
-                Speed = speedHackOn, InfJump = infJumpOn,
+                Fly = flying, Noclip = noclipOn, Speed = speedHackOn, InfJump = infJumpOn,
                 Tornado = tornadoOn, Aimbot = aimbotOn,
                 SilentAim = silentAimOn, TriggerBot = triggerBotOn,
+                AutoReload = autoReloadOn,
                 Anti = Anti.AntiFling, ESP = Anti.ESP, Tracers = Anti.Tracers,
             },
         }))
@@ -165,9 +126,7 @@ end
 
 local function loadCfg()
     local ok, data = pcall(function()
-        if isfile and isfile(CFG_FILE) then
-            return HttpService:JSONDecode(readfile(CFG_FILE))
-        end
+        if isfile and isfile(CFG_FILE) then return HttpService:JSONDecode(readfile(CFG_FILE)) end
     end)
     if ok and type(data) == "table" then
         if type(data.binds) == "table" then
@@ -180,24 +139,9 @@ local function loadCfg()
         if type(data.aimbot) == "table" then
             local a = data.aimbot
             if type(a.fov) == "number" then AIMBOT_FOV = math.clamp(a.fov, 20, 400) end
-            if type(a.smooth) == "number" then AIMBOT_SMOOTH = math.clamp(a.smooth, 0.05, 1) end
             if type(a.maxDist) == "number" then AIMBOT_MAX_DIST = math.clamp(a.maxDist, 50, 2000) end
             if type(a.showCircle) == "boolean" then SHOW_FOV_CIRCLE = a.showCircle end
             if type(a.aimAtNPC) == "boolean" then AIM_AT_NPC = a.aimAtNPC end
-            if type(a.autoShoot) == "boolean" then AUTO_SHOOT = a.autoShoot end
-            if type(a.autoDelay) == "number" then AUTO_SHOOT_DELAY = math.clamp(a.autoDelay, 0.01, 1) end
-            if type(a.autoLOS) == "boolean" then AUTO_SHOOT_CHECK_LOS = a.autoLOS end
-            if type(a.autoLOSCamera) == "boolean" then AUTO_SHOOT_LOS_FROM_CAMERA = a.autoLOSCamera end
-            if type(a.autoAimButton) == "string" then
-                for _, ut in ipairs(Enum.UserInputType:GetEnumItems()) do
-                    if ut.Name == a.autoAimButton then AUTO_SHOOT_AIM_BUTTON = ut break end
-                end
-            end
-            if type(a.autoFireButton) == "string" then
-                for _, ut in ipairs(Enum.UserInputType:GetEnumItems()) do
-                    if ut.Name == a.autoFireButton then AUTO_SHOOT_FIRE_BUTTON = ut break end
-                end
-            end
             if type(a.ignore) == "table" then
                 AIMBOT_IGNORE = {}
                 for _, name in ipairs(a.ignore) do
@@ -206,9 +150,8 @@ local function loadCfg()
             end
         end
         if type(data.silent) == "table" then
-            local s = data.silent
-            if type(s.fov) == "number" then SILENT_FOV = math.clamp(s.fov, 20, 400) end
-            if type(s.maxDist) == "number" then SILENT_MAX_DIST = math.clamp(s.maxDist, 50, 2000) end
+            if type(data.silent.fov) == "number" then SILENT_FOV = math.clamp(data.silent.fov, 20, 400) end
+            if type(data.silent.maxDist) == "number" then SILENT_MAX_DIST = math.clamp(data.silent.maxDist, 50, 2000) end
         end
         if type(data.trigger) == "table" then
             if type(data.trigger.delay) == "number" then TRIGGER_DELAY = math.clamp(data.trigger.delay, 0.01, 1) end
@@ -227,34 +170,23 @@ local function loadCfg()
 end
 local savedStates = loadCfg()
 
--- ============ ТЁМНО-ФИОЛЕТОВАЯ ТЕМА ============
+-- ============ ТЕМА ============
 local THEME = {
-    bg          = Color3.fromRGB(16, 12, 24),
-    header      = Color3.fromRGB(28, 20, 42),
-    row         = Color3.fromRGB(24, 18, 36),
-    rowHover    = Color3.fromRGB(36, 26, 54),
-    text        = Color3.fromRGB(238, 232, 250),
-    subtext     = Color3.fromRGB(150, 138, 175),
-    button      = Color3.fromRGB(38, 28, 58),
-    switchOff   = Color3.fromRGB(62, 50, 88),
-    inputBg     = Color3.fromRGB(12, 9, 20),
-    on          = Color3.fromRGB(150, 80, 255),
-    protect     = Color3.fromRGB(180, 120, 255),
-    accent      = {
-        Fly = Color3.fromRGB(130, 90, 255),
-        Noclip = Color3.fromRGB(110, 60, 200),
-        Speed = Color3.fromRGB(220, 70, 180),
-        TFling = Color3.fromRGB(230, 80, 200),
-        InfJump = Color3.fromRGB(90, 150, 255),
-        Anti = Color3.fromRGB(160, 120, 255),
-        Esp = Color3.fromRGB(150, 110, 255),
-        Tornado = Color3.fromRGB(170, 100, 255),
-        Aimbot = Color3.fromRGB(255, 100, 100),
-        Silent = Color3.fromRGB(255, 40, 40),
+    bg = Color3.fromRGB(16, 12, 24), header = Color3.fromRGB(28, 20, 42),
+    row = Color3.fromRGB(24, 18, 36), rowHover = Color3.fromRGB(36, 26, 54),
+    text = Color3.fromRGB(238, 232, 250), subtext = Color3.fromRGB(150, 138, 175),
+    button = Color3.fromRGB(38, 28, 58), switchOff = Color3.fromRGB(62, 50, 88),
+    inputBg = Color3.fromRGB(12, 9, 20), on = Color3.fromRGB(150, 80, 255),
+    protect = Color3.fromRGB(180, 120, 255),
+    accent = {
+        Fly = Color3.fromRGB(130, 90, 255), Noclip = Color3.fromRGB(110, 60, 200),
+        Speed = Color3.fromRGB(220, 70, 180), TFling = Color3.fromRGB(230, 80, 200),
+        InfJump = Color3.fromRGB(90, 150, 255), Anti = Color3.fromRGB(160, 120, 255),
+        Esp = Color3.fromRGB(150, 110, 255), Tornado = Color3.fromRGB(170, 100, 255),
+        Aimbot = Color3.fromRGB(255, 100, 100), Silent = Color3.fromRGB(255, 40, 40),
         Trigger = Color3.fromRGB(255, 160, 60),
     },
 }
-
 local BLACK = Color3.fromRGB(0, 0, 0)
 local RED = Color3.fromRGB(255, 40, 40)
 
@@ -273,7 +205,7 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = player:WaitForChild("PlayerGui")
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(260, 660)
+frame.Size = UDim2.fromOffset(260, 680)
 frame.Position = UDim2.fromOffset(24, 40)
 frame.BackgroundColor3 = THEME.bg
 frame.BorderSizePixel = 0
@@ -547,6 +479,8 @@ local function makeInputRow(parent, labelText, initial)
     box.Font = Enum.Font.Gotham
     box.TextSize = 12
     box.ClearTextOnFocus = false
+    box.TextEditable = true
+    box.Active = true
     box.Parent = row
     corner(box, 7)
 
@@ -560,68 +494,6 @@ local function makeInputRow(parent, labelText, initial)
     return api
 end
 
-local function makeButtonPicker(parent, labelText, currentType, onSelect)
-    local row = Instance.new("TextButton")
-    row.Size = UDim2.new(1, 0, 0, 32)
-    row.BackgroundColor3 = THEME.row
-    row.Text = ""
-    row.AutoButtonColor = false
-    row.BorderSizePixel = 0
-    row.LayoutOrder = nextOrder()
-    row.Parent = parent
-    corner(row, 10)
-
-    local name = Instance.new("TextLabel")
-    name.Size = UDim2.new(1, -120, 1, 0)
-    name.Position = UDim2.fromOffset(10, 0)
-    name.BackgroundTransparency = 1
-    name.Text = labelText
-    name.TextColor3 = THEME.text
-    name.Font = Enum.Font.GothamMedium
-    name.TextSize = 12
-    name.TextXAlignment = Enum.TextXAlignment.Left
-    name.Parent = row
-
-    local btn = Instance.new("TextButton")
-    btn.AnchorPoint = Vector2.new(1, 0.5)
-    btn.Position = UDim2.new(1, -10, 0.5, 0)
-    btn.Size = UDim2.fromOffset(100, 22)
-    btn.BackgroundColor3 = THEME.inputBg
-    btn.Text = currentType.Name
-    btn.TextColor3 = Color3.fromRGB(210, 216, 226)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 11
-    btn.AutoButtonColor = true
-    btn.Parent = row
-    corner(btn, 7)
-
-    local options = {
-        Enum.UserInputType.MouseButton1,
-        Enum.UserInputType.MouseButton2,
-        Enum.UserInputType.MouseButton3,
-    }
-    local idx = 1
-    for i, o in ipairs(options) do
-        if o == currentType then idx = i break end
-    end
-
-    btn.Activated:Connect(function()
-        idx = idx % #options + 1
-        btn.Text = options[idx].Name
-        onSelect(options[idx])
-        saveCfg()
-    end)
-
-    local api = { btn = btn, options = options }
-    function api.set(t)
-        for i, o in ipairs(options) do
-            if o == t then idx = i break end
-        end
-        btn.Text = t.Name
-    end
-    return api
-end
-
 -- ============ ROWS ============
 makeSectionLabel(content, "ОСНОВНОЕ")
 local flyApi = makeToggle(content, "Fly", THEME.accent.Fly)
@@ -632,10 +504,9 @@ local infApi = makeToggle(content, "Infinite Jump", THEME.accent.InfJump)
 local speedRow = makeInputRow(content, "Fly speed", flySpeed)
 local wsRow = makeInputRow(content, "WS множитель", SPEED_MULT)
 
-makeSectionLabel(content, "АИМБОТ (RIVALS, клавиша U)")
+makeSectionLabel(content, "АИМБОТ (клавиша U)")
 local aimApi = makeToggle(content, "Aimbot", THEME.accent.Aimbot)
 local aimFovRow = makeInputRow(content, "FOV", AIMBOT_FOV)
-local aimSmoothRow = makeInputRow(content, "Smooth", AIMBOT_SMOOTH)
 local aimDistRow = makeInputRow(content, "Макс дист", AIMBOT_MAX_DIST)
 local aimCircleApi = makeToggle(content, "Показать круг", THEME.accent.Aimbot)
 local aimNpcApi = makeToggle(content, "Аим на NPC", THEME.accent.Aimbot)
@@ -649,20 +520,8 @@ makeSectionLabel(content, "TRIGGER BOT (клавиша G)")
 local triggerApi = makeToggle(content, "Trigger Bot", THEME.accent.Trigger)
 local triggerDelayRow = makeInputRow(content, "Trigger задержка", TRIGGER_DELAY)
 
-makeSectionLabel(content, "АВТО-СТРЕЛЬБА (ПКМ -> ЛКМ)")
-local autoShootApi = makeToggle(content, "Auto Shoot", THEME.accent.Aimbot)
-local autoLosApi = makeToggle(content, "Проверка LOS", THEME.accent.Aimbot)
-local autoLosCamApi = makeToggle(content, "LOS от камеры", THEME.accent.Aimbot)
-local autoDelayRow = makeInputRow(content, "Задержка", AUTO_SHOOT_DELAY)
-
-local autoAimBtnPicker = makeButtonPicker(content, "Кнопка прицела", AUTO_SHOOT_AIM_BUTTON, function(t)
-    AUTO_SHOOT_AIM_BUTTON = t
-    setStatus("Прицел -> " .. t.Name)
-end)
-local autoFireBtnPicker = makeButtonPicker(content, "Кнопка выстрела", AUTO_SHOOT_FIRE_BUTTON, function(t)
-    AUTO_SHOOT_FIRE_BUTTON = t
-    setStatus("Выстрел -> " .. t.Name)
-end)
+makeSectionLabel(content, "AUTO RELOAD (клавиша R)")
+local autoReloadApi = makeToggle(content, "Auto Reload", THEME.accent.Speed)
 
 local ignoreLabel = Instance.new("TextLabel")
 ignoreLabel.Size = UDim2.new(1, 0, 0, 14)
@@ -695,6 +554,8 @@ ignoreBox.PlaceholderColor3 = THEME.subtext
 ignoreBox.Font = Enum.Font.Gotham
 ignoreBox.TextSize = 11
 ignoreBox.ClearTextOnFocus = false
+ignoreBox.TextEditable = true
+ignoreBox.Active = true
 ignoreBox.Parent = ignoreRow
 corner(ignoreBox, 7)
 
@@ -722,7 +583,7 @@ local antiApi = makeToggle(content, "Anti", THEME.accent.Anti)
 local espApi = makeToggle(content, "ESP", THEME.accent.Esp)
 local trcApi = makeToggle(content, "Tracers", THEME.accent.Esp)
 
-makeSectionLabel(content, "ТОРНАДО (реальные блоки)")
+makeSectionLabel(content, "ТОРНАДО")
 local tornadoApi = makeToggle(content, "Tornado", THEME.accent.Tornado)
 local trRadRow = makeInputRow(content, "Радиус", tornadoRadius)
 local trHeightRow = makeInputRow(content, "Высота", tornadoHeight)
@@ -752,15 +613,12 @@ local function isAlive(char)
 end
 
 -- ============ NPC СКАНЕР ============
--- Ищем модели с Humanoid в workspace (NPC, боты, мобы).
--- Кэш обновляется раз в NPC_SCAN_INTERVAL сек.
 local function scanNPCs()
     local list = {}
     for _, desc in ipairs(workspace:GetDescendants()) do
         if desc:IsA("Model") then
             local hum = desc:FindFirstChildOfClass("Humanoid")
             if hum and hum.Health > 0 then
-                -- не персонаж игрока
                 if desc ~= player.Character and not desc:IsDescendantOf(player.Character) then
                     local head = desc:FindFirstChild(RIVALS_HEAD)
                         or desc:FindFirstChild("Head")
@@ -794,60 +652,24 @@ local function initFovCircle()
             return
         end
     end
-    local ok, f = pcall(function()
-        local fr = Instance.new("Frame")
-        fr.Name = "FovCircle"
-        fr.BackgroundTransparency = 1
-        fr.BorderSizePixel = 0
-        fr.AnchorPoint = Vector2.new(0.5, 0.5)
-        fr.Parent = screenGui
-        local stroke = Instance.new("UIStroke")
-        stroke.Thickness = 2
-        stroke.Color = Color3.fromRGB(255, 0, 0)
-        stroke.Parent = fr
-        local cc = Instance.new("UICorner")
-        cc.CornerRadius = UDim.new(1, 0)
-        cc.Parent = fr
-        return fr
-    end)
-    if ok and f then
-        fovCircle = f
-        fovCircleMode = "frame"
-        fovCircle.Visible = false
-    end
 end
 
 local function updateFovCircle()
-    if not fovCircle then return end
+    if not fovCircle or fovCircleMode ~= "drawing" then return end
     local cam = workspace.CurrentCamera
     if not cam then return end
     local vp = cam.ViewportSize
-    local center = Vector2.new(vp.X / 2, vp.Y / 2)
-    local radius = (AIMBOT_FOV / 2) * (vp.Y / 90)
-    local visible = aimbotOn and SHOW_FOV_CIRCLE
-
-    if fovCircleMode == "drawing" then
-        fovCircle.Position = center
-        fovCircle.Radius = radius
-        fovCircle.Visible = visible
-        local hue = (tick() * 0.3) % 1
-        fovCircle.Color = Color3.fromHSV(hue, 1, 1)
-    elseif fovCircleMode == "frame" then
-        fovCircle.Visible = visible
-        fovCircle.Size = UDim2.fromOffset(radius * 2, radius * 2)
-        fovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
-        local stroke = fovCircle:FindFirstChildOfClass("UIStroke")
-        if stroke then
-            local hue = (tick() * 0.3) % 1
-            stroke.Color = Color3.fromHSV(hue, 1, 1)
-        end
-    end
+    fovCircle.Position = Vector2.new(vp.X / 2, vp.Y / 2)
+    fovCircle.Radius = (AIMBOT_FOV / 2) * (vp.Y / 90)
+    fovCircle.Visible = aimbotOn and SHOW_FOV_CIRCLE
+    local hue = (tick() * 0.3) % 1
+    fovCircle.Color = Color3.fromHSV(hue, 1, 1)
 end
 
 initFovCircle()
 RunService.RenderStepped:Connect(updateFovCircle)
 
--- ============ AIMBOT v5 (ИГРОКИ + NPC, 3D-УГОЛ) ============
+-- ============ AIMBOT (ИСПРАВЛЕН) ============
 local function getRivalsTarget()
     local cam = workspace.CurrentCamera
     if not cam then return nil end
@@ -863,7 +685,6 @@ local function getRivalsTarget()
     local best, bestDot = nil, fovCos
     local bestDist = AIMBOT_MAX_DIST
 
-    -- 1. Игроки
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= player and p.Character then
             if not AIMBOT_IGNORE[p.Name] and not AIMBOT_IGNORE[p.DisplayName] then
@@ -888,7 +709,6 @@ local function getRivalsTarget()
         end
     end
 
-    -- 2. NPC (если включено)
     if AIM_AT_NPC then
         for _, npc in ipairs(NPC_CACHE) do
             local model = npc.model
@@ -919,55 +739,46 @@ local function getRivalsTarget()
     return best
 end
 
-local function moveMouseTo(target)
+-- ИСПРАВЛЕНО: наведение частями mousemoverel с паузой,
+-- чтобы Rivals успевал обработать движение мыши.
+local function aimAtPart(part)
     local cam = workspace.CurrentCamera
-    if not cam or not target then return end
+    if not cam or not part then return end
 
-    local camCF = cam.CFrame
-    local camPos = camCF.Position
-    local camLook = camCF.LookVector
-    local camRight = camCF.RightVector
-    local camUp = camCF.UpVector
+    for step = 1, AIMBOT_STEPS do
+        cam = workspace.CurrentCamera
+        if not cam or not part.Parent then return end
 
-    local to = target.Position - camPos
-    if to.Magnitude < 0.5 then return end
-    local toDir = to.Unit
+        local camPos = cam.CFrame.Position
+        local to = part.Position - camPos
+        if to.Magnitude < 0.5 then return end
 
-    local dotRight = camLook:Dot(toDir)
-    local right = camRight:Dot(toDir)
-    local up = camUp:Dot(toDir)
-
-    local deltaX, deltaY
-    if dotRight > 0 then
-        local screenPos, onScreen = cam:WorldToViewportPoint(target.Position)
+        local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
         if onScreen and screenPos.Z > 0 then
             local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-            local d = Vector2.new(screenPos.X, screenPos.Y) - center
-            deltaX, deltaY = d.X, d.Y
+            local delta = Vector2.new(screenPos.X, screenPos.Y) - center
+            if delta.Magnitude < 1 then return end
+
+            local chunk = delta / AIMBOT_STEPS
+            pcall(function()
+                mousemoverel(chunk.X, chunk.Y)
+            end)
         else
-            deltaX = right * 500
-            deltaY = -up * 500
+            local camRight = cam.CFrame.RightVector
+            local camUp = cam.CFrame.UpVector
+            local right = camRight:Dot(to.Unit)
+            local up = camUp:Dot(to.Unit)
+            pcall(function()
+                mousemoverel(right * 200 / AIMBOT_STEPS, -up * 200 / AIMBOT_STEPS)
+            end)
         end
-    else
-        deltaX = right * 800
-        deltaY = -up * 800
+
+        if AIMBOT_DELAY > 0 then
+            task.wait(AIMBOT_DELAY)
+        else
+            RunService.RenderStepped:Wait()
+        end
     end
-
-    local maxStep = 60
-    local mag = math.sqrt(deltaX * deltaX + deltaY * deltaY)
-    if mag > maxStep then
-        local k = maxStep / mag
-        deltaX = deltaX * k
-        deltaY = deltaY * k
-    end
-
-    local gain = math.clamp(AIMBOT_SMOOTH * 1.5, 0.1, 1)
-    deltaX = deltaX * gain
-    deltaY = deltaY * gain
-
-    pcall(function()
-        mousemoverel(deltaX, deltaY)
-    end)
 end
 
 -- ============ SILENT AIM ============
@@ -1120,40 +931,6 @@ local function updateSilentHighlight()
     silentHighlight.Adornee = targetChar
 end
 
--- ============ LOS ============
-local function hasLineOfSight(target)
-    if not target then return false end
-    local cam = workspace.CurrentCamera
-    local myRoot = getRoot()
-    if not cam or not myRoot then return false end
-
-    local origin
-    if AUTO_SHOOT_LOS_FROM_CAMERA then
-        origin = cam.CFrame.Position
-    else
-        origin = myRoot.Position + Vector3.new(0, 1.5, 0)
-    end
-
-    local dir = target.Position - origin
-    local dist = dir.Magnitude
-    if dist < 1 then return true end
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    local excl = { player.Character }
-    params.FilterDescendantsInstances = excl
-    params.IgnoreWater = true
-
-    local result = workspace:Raycast(origin, dir.Unit * dist, params)
-    if not result then return true end
-
-    local hit = result.Instance
-    if hit == target or hit:IsDescendantOf(target.Parent) then return true end
-    local targetChar = target.Parent
-    if targetChar and hit:IsDescendantOf(targetChar) then return true end
-    return false
-end
-
 -- ============ АВТО-СТРЕЛЬБА ============
 local function pressMouseButton(ut, down)
     if down then
@@ -1175,27 +952,44 @@ local function pressMouseButton(ut, down)
     end
 end
 
-local function resetAutoShoot()
-    autoShootStage = 0
-    autoShootTimer = 0
-    autoShootTarget = nil
+-- ============ AUTO RELOAD ============
+local function tryAutoReload()
+    local char = player.Character
+    if not char then return end
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then return end
+    local ammo = nil
+    for _, attr in ipairs({"Ammo", "CurrentAmmo", "AmmoCount", "Bullets"}) do
+        local ok, val = pcall(function() return tool:GetAttribute(attr) end)
+        if ok and type(val) == "number" then
+            ammo = val
+            break
+        end
+    end
+    if ammo and ammo <= AUTO_RELOAD_THRESHOLD then
+        pcall(function()
+            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.R, false, game)
+            task.delay(0.05, function()
+                VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.R, false, game)
+            end)
+        end)
+    end
 end
 
--- ============ MAIN RENDER LOOP ============
+-- ============ ГЛАВНЫЙ ЦИКЛ ============
 RunService.RenderStepped:Connect(function(dt)
-    -- 0. NPC сканер
     npcScanTimer += dt
     if npcScanTimer >= NPC_SCAN_INTERVAL then
         npcScanTimer = 0
         pcall(function() NPC_CACHE = scanNPCs() end)
     end
 
-    -- 1. AIMBOT
+    -- AIMBOT (ИСПРАВЛЕН)
     if aimbotOn then
         local target = getRivalsTarget()
         if target then
             aimbotTarget = target
-            moveMouseTo(target)
+            aimAtPart(target)
         else
             aimbotTarget = nil
         end
@@ -1203,7 +997,6 @@ RunService.RenderStepped:Connect(function(dt)
         aimbotTarget = nil
     end
 
-    -- 2. SILENT AIM
     if silentAimOn then
         silentTarget = getSilentTarget()
         updateSilentHighlight()
@@ -1212,7 +1005,6 @@ RunService.RenderStepped:Connect(function(dt)
         updateSilentHighlight()
     end
 
-    -- 3. TRIGGER BOT
     if triggerBotOn then
         local cam = workspace.CurrentCamera
         if cam then
@@ -1222,7 +1014,7 @@ RunService.RenderStepped:Connect(function(dt)
                 local screenPos, onScreen = cam:WorldToViewportPoint(target.Position)
                 if onScreen and screenPos.Z > 0 then
                     local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                    if dist2D < 8 and hasLineOfSight(target) then
+                    if dist2D < 8 then
                         triggerTimer += dt
                         if triggerTimer >= TRIGGER_DELAY then
                             triggerTimer = 0
@@ -1243,54 +1035,11 @@ RunService.RenderStepped:Connect(function(dt)
         triggerTimer = 0
     end
 
-    -- 4. AUTO SHOOT (ПКМ -> ЛКМ)
-    if aimbotOn and AUTO_SHOOT and aimbotTarget then
-        if AUTO_SHOOT_CHECK_LOS then
-            if not hasLineOfSight(aimbotTarget) then
-                if autoShootStage >= 1 then pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false) end
-                if autoShootStage >= 2 then pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false) end
-                resetAutoShoot()
-                return
-            end
-        end
-
-        if autoShootStage == 0 then
-            local cam = workspace.CurrentCamera
-            if cam then
-                local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-                local screenPos, onScreen = cam:WorldToViewportPoint(aimbotTarget.Position)
-                if onScreen and screenPos.Z > 0 then
-                    local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                    if dist2D < 5 then
-                        pressMouseButton(AUTO_SHOOT_AIM_BUTTON, true)
-                        autoShootStage = 1
-                        autoShootTimer = 0
-                        autoShootTarget = aimbotTarget
-                    end
-                end
-            end
-        elseif autoShootStage == 1 then
-            autoShootTimer += dt
-            if autoShootTimer >= AUTO_SHOOT_DELAY then
-                pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false)
-                pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, true)
-                autoShootStage = 2
-                autoShootTimer = 0
-            end
-        elseif autoShootStage == 2 then
-            autoShootTimer += dt
-            if autoShootTimer >= 0.05 then
-                pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false)
-                autoShootStage = 0
-                autoShootTimer = 0
-                autoShootTarget = nil
-            end
-        end
-    else
-        if autoShootStage ~= 0 then
-            if autoShootStage >= 1 then pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false) end
-            if autoShootStage >= 2 then pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false) end
-            resetAutoShoot()
+    if autoReloadOn then
+        autoReloadTimer += dt
+        if autoReloadTimer >= 0.5 then
+            autoReloadTimer = 0
+            tryAutoReload()
         end
     end
 end)
@@ -1775,7 +1524,7 @@ end)
 local featureState = {
     Fly = false, Noclip = false, Speed = false, InfJump = false,
     TFling = false, Tornado = false, Aimbot = false,
-    SilentAim = false, TriggerBot = false,
+    SilentAim = false, TriggerBot = false, AutoReload = false,
 }
 local featureSetter = {}
 
@@ -1807,6 +1556,13 @@ featureSetter.TriggerBot = function(s)
     setStatus(s and "Trigger Bot ON (G)" or "Trigger Bot OFF")
     saveCfg()
 end
+featureSetter.AutoReload = function(s)
+    autoReloadOn = s
+    featureState.AutoReload = s
+    autoReloadApi.set(s)
+    setStatus(s and "Auto Reload ON (R)" or "Auto Reload OFF")
+    saveCfg()
+end
 
 flyApi.clicked(function() toggleFeature("Fly") end)
 noclipApi.clicked(function() toggleFeature("Noclip") end)
@@ -1817,6 +1573,7 @@ tornadoApi.clicked(function() toggleFeature("Tornado") end)
 aimApi.clicked(function() toggleFeature("Aimbot") end)
 silentApi.clicked(function() toggleFeature("SilentAim") end)
 triggerApi.clicked(function() toggleFeature("TriggerBot") end)
+autoReloadApi.clicked(function() toggleFeature("AutoReload") end)
 
 aimCircleApi.clicked(function()
     SHOW_FOV_CIRCLE = not SHOW_FOV_CIRCLE
@@ -1832,33 +1589,13 @@ aimNpcApi.clicked(function()
     saveCfg()
 end)
 
-autoShootApi.clicked(function()
-    AUTO_SHOOT = not AUTO_SHOOT
-    autoShootApi.set(AUTO_SHOOT)
-    setStatus(AUTO_SHOOT and "Auto Shoot ON" or "Auto Shoot OFF")
-    saveCfg()
-end)
-
-autoLosApi.clicked(function()
-    AUTO_SHOOT_CHECK_LOS = not AUTO_SHOOT_CHECK_LOS
-    autoLosApi.set(AUTO_SHOOT_CHECK_LOS)
-    setStatus(AUTO_SHOOT_CHECK_LOS and "Проверка LOS ON" or "Проверка LOS OFF")
-    saveCfg()
-end)
-
-autoLosCamApi.clicked(function()
-    AUTO_SHOOT_LOS_FROM_CAMERA = not AUTO_SHOOT_LOS_FROM_CAMERA
-    autoLosCamApi.set(AUTO_SHOOT_LOS_FROM_CAMERA)
-    setStatus(AUTO_SHOOT_LOS_FROM_CAMERA and "LOS от камеры" or "LOS от персонажа")
-    saveCfg()
-end)
-
 -- ============ KEYBINDS ============
 UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == AIMBOT_KEY then toggleFeature("Aimbot") end
     if input.KeyCode == SILENT_KEY then toggleFeature("SilentAim") end
     if input.KeyCode == TRIGGER_KEY then toggleFeature("TriggerBot") end
+    if input.KeyCode == AUTO_RELOAD_KEY then toggleFeature("AutoReload") end
 end)
 
 -- ============ INPUT ROWS ============
@@ -1894,13 +1631,6 @@ aimFovRow.OnApply(function(text, box)
     saveCfg()
 end)
 
-aimSmoothRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 0.05 then AIMBOT_SMOOTH = math.clamp(v, 0.05, 1) end
-    box.Text = tostring(AIMBOT_SMOOTH)
-    saveCfg()
-end)
-
 aimDistRow.OnApply(function(text, box)
     local v = tonumber(text)
     if v and v >= 50 then AIMBOT_MAX_DIST = math.clamp(math.floor(v), 50, 2000) end
@@ -1926,13 +1656,6 @@ triggerDelayRow.OnApply(function(text, box)
     local v = tonumber(text)
     if v and v >= 0.01 then TRIGGER_DELAY = math.clamp(v, 0.01, 1) end
     box.Text = tostring(TRIGGER_DELAY)
-    saveCfg()
-end)
-
-autoDelayRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 0.01 then AUTO_SHOOT_DELAY = math.clamp(v, 0.01, 1) end
-    box.Text = tostring(AUTO_SHOOT_DELAY)
     saveCfg()
 end)
 
@@ -2384,12 +2107,10 @@ do
     speedRow.box.Text = tostring(flySpeed)
     wsRow.box.Text = tostring(SPEED_MULT)
     aimFovRow.box.Text = tostring(AIMBOT_FOV)
-    aimSmoothRow.box.Text = tostring(AIMBOT_SMOOTH)
     aimDistRow.box.Text = tostring(AIMBOT_MAX_DIST)
     silentFovRow.box.Text = tostring(SILENT_FOV)
     silentDistRow.box.Text = tostring(SILENT_MAX_DIST)
     triggerDelayRow.box.Text = tostring(TRIGGER_DELAY)
-    autoDelayRow.box.Text = tostring(AUTO_SHOOT_DELAY)
     trRadRow.box.Text = tostring(tornadoRadius)
     trHeightRow.box.Text = tostring(tornadoHeight)
     trSpeedRow.box.Text = tostring(tornadoSpeed)
@@ -2398,11 +2119,6 @@ do
     refreshIgnoreBox()
     aimCircleApi.set(SHOW_FOV_CIRCLE)
     aimNpcApi.set(AIM_AT_NPC)
-    autoShootApi.set(AUTO_SHOOT)
-    autoLosApi.set(AUTO_SHOOT_CHECK_LOS)
-    autoLosCamApi.set(AUTO_SHOOT_LOS_FROM_CAMERA)
-    autoAimBtnPicker.set(AUTO_SHOOT_AIM_BUTTON)
-    autoFireBtnPicker.set(AUTO_SHOOT_FIRE_BUTTON)
 
     if type(savedStates) == "table" then
         if savedStates.Anti == false then Anti.AntiFling = false antiApi.set(false) end
@@ -2417,10 +2133,11 @@ do
                 if savedStates.Aimbot then toggleFeature("Aimbot") end
                 if savedStates.SilentAim then toggleFeature("SilentAim") end
                 if savedStates.TriggerBot then toggleFeature("TriggerBot") end
+                if savedStates.AutoReload then toggleFeature("AutoReload") end
             end)
         end)
     end
     setStatus("Настройки загружены")
 end
 
-print("[AGONY v16] + Аим на NPC | Y — Silent | G — Trigger | U — Aimbot | T — Tornado | конфиг: " .. CFG_FILE)
+print("[AGONY] загружено | RShift — скрыть | U — Aimbot | Y — Silent | G — Trigger | R — AutoReload | T — Tornado | конфиг: " .. CFG_FILE)
