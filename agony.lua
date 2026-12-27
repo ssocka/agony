@@ -2,7 +2,7 @@
     AGONY HUB (LocalScript -> StarterPlayerScripts)
     Тёмно-фиолетовая тема
     Фичи: Fly, Fling, Noclip, ESP, Tracers, Speed, InfJump, TFling, Anti-Fling,
-          Aimbot (smooth/FOV/part/key=U), Trigger Bot (FOV/delay/hold)
+          Aimbot (mouse move, smooth/FOV/part/key=U), Trigger Bot (FOV/delay/hold)
 ]]
 
 local Players = game:GetService("Players")
@@ -11,6 +11,8 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local player = Players.LocalPlayer
 
@@ -31,7 +33,6 @@ local DEFAULT_JUMPPOWER = 50
 local FLING_SPIN = 10000
 local TOUCH_BOOST = 3000
 
--- Target Fling
 local targetFlingOn = false
 local targetFlingPlayer = nil
 
@@ -40,9 +41,9 @@ local AIM = {
     Enabled = false,
     Smooth = 6,
     FOV = 180,
-    Mode = "Nearest",      -- "Nearest" | "Aim" | "LowHP"
-    Part = "Head",         -- "Head" | "Torso"
-    Key = "U",             -- клавиша удержания (по умолчанию U)
+    Mode = "Nearest",
+    Part = "Head",
+    Key = "U",
     Circle = true,
     MaxDist = 2000,
     Target = nil,
@@ -51,9 +52,9 @@ local AIM = {
 -- Trigger Bot
 local TRIG = {
     Enabled = false,
-    FOV = 40,              -- радиус триггера в пикселях
-    Delay = 0,             -- мс
-    Hold = false,          -- удерживать ЛКМ
+    FOV = 40,
+    Delay = 0,
+    Hold = false,
     MaxDist = 2000,
     Holding = false,
     LastFire = 0,
@@ -212,7 +213,6 @@ frameStroke.Thickness = 1
 frameStroke.Transparency = 0.25
 frameStroke.Parent = frame
 
--- header
 local header = Instance.new("Frame")
 header.Size = UDim2.new(1, 0, 0, 40)
 header.BackgroundColor3 = THEME.header
@@ -250,7 +250,6 @@ end
 local minBtn = headerBtn("–", -8)
 local maxBtn = headerBtn("□", -40)
 
--- content
 local content = Instance.new("ScrollingFrame")
 content.Position = UDim2.fromOffset(8, 46)
 content.Size = UDim2.new(1, -16, 1, -74)
@@ -267,7 +266,6 @@ list.Padding = UDim.new(0, 5)
 list.SortOrder = Enum.SortOrder.LayoutOrder
 list.Parent = content
 
--- status
 local statusLabel = Instance.new("TextLabel")
 statusLabel.AnchorPoint = Vector2.new(0, 1)
 statusLabel.Position = UDim2.new(0, 10, 1, -8)
@@ -285,7 +283,6 @@ local function setStatus(text)
     statusLabel.Text = text
 end
 
--- toggle hub
 local function toggleHub()
     frame.Visible = not frame.Visible
 end
@@ -946,7 +943,7 @@ wsRow.OnApply(function(text, box)
     saveCfg()
 end)
 
--- ============ AIMBOT ============
+-- ============ AIMBOT (MOUSE MOVE) ============
 local aimCircleGui = Instance.new("Frame")
 aimCircleGui.Name = "AimFovCircle"
 aimCircleGui.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -954,6 +951,7 @@ aimCircleGui.Position = UDim2.fromScale(0.5, 0.5)
 aimCircleGui.Size = UDim2.fromOffset(AIM.FOV * 2, AIM.FOV * 2)
 aimCircleGui.BackgroundTransparency = 1
 aimCircleGui.Visible = false
+aimCircleGui.ZIndex = 10
 aimCircleGui.Parent = screenGui
 local aimCircleCorner = Instance.new("UICorner")
 aimCircleCorner.CornerRadius = UDim.new(1, 0)
@@ -971,6 +969,7 @@ trigCircleGui.Position = UDim2.fromScale(0.5, 0.5)
 trigCircleGui.Size = UDim2.fromOffset(TRIG.FOV * 2, TRIG.FOV * 2)
 trigCircleGui.BackgroundTransparency = 1
 trigCircleGui.Visible = false
+trigCircleGui.ZIndex = 10
 trigCircleGui.Parent = screenGui
 local trigCircleCorner = Instance.new("UICorner")
 trigCircleCorner.CornerRadius = UDim.new(1, 0)
@@ -981,22 +980,28 @@ trigCircleStroke.Thickness = 1
 trigCircleStroke.Transparency = 0.5
 trigCircleStroke.Parent = trigCircleGui
 
+local function getScreenCenter()
+    local cam = workspace.CurrentCamera
+    if not cam then return Vector2.new(0, 0) end
+    local vp = cam.ViewportSize
+    local inset = GuiService:GetGuiInset()
+    return Vector2.new(vp.X / 2 + inset.X, vp.Y / 2 + inset.Y)
+end
+
 local function updateCircles()
     aimCircleGui.Visible = AIM.Enabled and AIM.Circle
     aimCircleGui.Size = UDim2.fromOffset(AIM.FOV * 2, AIM.FOV * 2)
     trigCircleGui.Visible = TRIG.Enabled
     trigCircleGui.Size = UDim2.fromOffset(TRIG.FOV * 2, TRIG.FOV * 2)
-    local cam = workspace.CurrentCamera
-    if cam then
-        aimCircleGui.Position = UDim2.fromOffset(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-        trigCircleGui.Position = UDim2.fromOffset(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-    end
+    local c = getScreenCenter()
+    aimCircleGui.Position = UDim2.fromOffset(c.X, c.Y)
+    trigCircleGui.Position = UDim2.fromOffset(c.X, c.Y)
 end
 
 local function getTargetInFOV(fov, maxDist, partMode)
     local cam = workspace.CurrentCamera
     if not cam then return nil end
-    local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+    local center = getScreenCenter()
     local myRoot = getRoot()
     local myPos = myRoot and myRoot.Position or cam.CFrame.Position
     local best, bestScore = nil, math.huge
@@ -1039,22 +1044,31 @@ local function getTargetInFOV(fov, maxDist, partMode)
     return best
 end
 
-local function aimAt(target, dt)
+-- Движение курсора к цели (executor API mousemoverel + fallback)
+local function moveMouseToTarget(target, dt)
     local cam = workspace.CurrentCamera
     if not cam or not target or not target.Character then return end
     local partName = AIM.Part == "Head" and "Head" or "HumanoidRootPart"
     local part = target.Character:FindFirstChild(partName)
     if not part then return end
 
-    local aimPos = part.Position
-    local camPos = cam.CFrame.Position
-    local goalCF = CFrame.lookAt(camPos, aimPos)
+    local center = getScreenCenter()
+    local sp = cam:WorldToScreenPoint(part.Position)
+    local screenPos = Vector2.new(sp.X, sp.Y)
+    local delta = screenPos - center
+    if delta.Magnitude < 1 then return end
 
     local smooth = math.clamp(AIM.Smooth, 1, 50)
-    local alpha = 1 - math.exp(-10 / smooth * math.max(dt, 0.001) * 60)
-    alpha = math.clamp(alpha, 0.01, 1)
+    local move = delta / (smooth * 2)
+    if move.Magnitude > 80 then move = move.Unit * 80 end
 
-    cam.CFrame = cam.CFrame:Lerp(goalCF, alpha)
+    if mousemoverel then
+        pcall(function() mousemoverel(move.X, move.Y) end)
+    else
+        pcall(function()
+            VirtualInputManager:SendMouseMovementEvent(move.X, move.Y, game)
+        end)
+    end
 end
 
 local aimHolding = false
@@ -1071,11 +1085,6 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 -- ============ TRIGGER BOT ============
-local VirtualInputManager = nil
-pcall(function()
-    VirtualInputManager = game:GetService("VirtualInputManager")
-end)
-
 local function fireMouseDown()
     if VirtualInputManager then
         pcall(function()
@@ -1131,20 +1140,23 @@ local function triggerTick(dt)
     end
 end
 
+-- Рендер-луп
 RunService.RenderStepped:Connect(function(dt)
     if not AIM.Enabled then
         AIM.Target = nil
+        updateCircles()
     else
         updateCircles()
         if aimHolding then
             local target = getTargetInFOV(AIM.FOV, AIM.MaxDist, AIM.Part)
             AIM.Target = target
-            if target then aimAt(target, dt) end
+            if target then
+                moveMouseToTarget(target, dt)
+            end
         else
             AIM.Target = nil
         end
     end
-    if not AIM.Enabled then updateCircles() end
     triggerTick(dt)
 end)
 
