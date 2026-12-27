@@ -2,7 +2,8 @@
     AGONY HUB (LocalScript -> StarterPlayerScripts)
     Тёмно-фиолетовая тема
     Фичи: Fly, Fling, Noclip, ESP, Tracers, Speed, InfJump, TFling, Anti-Fling,
-          Aimbot (always-on, head, camera lock, smooth/FOV), Trigger Bot
+          Aimbot (always-on, head, camera lock, smooth/FOV, center dot),
+          Trigger Bot, Stretch Res (3:4 по умолчанию)
 ]]
 
 local Players = game:GetService("Players")
@@ -58,6 +59,13 @@ local TRIG = {
     LastFire = 0,
 }
 
+-- Stretch Res
+local STRETCH = {
+    Enabled = false,
+    Ratio = "3:4", -- строкой, парсим в числа
+    Scale = 1,     -- вычисляется
+}
+
 -- Anti-Fling
 local Anti = {
     AntiFling = true,
@@ -103,6 +111,9 @@ local function saveCfg()
                 Enabled = TRIG.Enabled, FOV = TRIG.FOV, Delay = TRIG.Delay,
                 Hold = TRIG.Hold, MaxDist = TRIG.MaxDist,
             },
+            stretch = {
+                Enabled = STRETCH.Enabled, Ratio = STRETCH.Ratio,
+            },
             states = {
                 Fly = flying, Fling = flingOn, Noclip = noclipOn,
                 Speed = speedHackOn, InfJump = infJumpOn,
@@ -144,6 +155,11 @@ local function loadCfg()
             if type(t.Hold) == "boolean" then TRIG.Hold = t.Hold end
             if type(t.MaxDist) == "number" then TRIG.MaxDist = math.clamp(math.floor(t.MaxDist), 10, 10000) end
         end
+        if type(data.stretch) == "table" then
+            local s = data.stretch
+            if type(s.Enabled) == "boolean" then STRETCH.Enabled = s.Enabled end
+            if type(s.Ratio) == "string" then STRETCH.Ratio = s.Ratio end
+        end
         return data.states
     end
     return nil
@@ -175,6 +191,7 @@ local THEME = {
         Esp = Color3.fromRGB(150, 110, 255),
         Aim = Color3.fromRGB(255, 90, 140),
         Trig = Color3.fromRGB(255, 140, 90),
+        Str = Color3.fromRGB(110, 220, 170),
     },
 }
 
@@ -190,6 +207,7 @@ screenGui.Name = "AgonyHub"
 screenGui.ResetOnSpawn = false
 screenGui.DisplayOrder = 100
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
 screenGui.Parent = player:WaitForChild("PlayerGui")
 
 local frame = Instance.new("Frame")
@@ -554,6 +572,10 @@ local trigFovRow = makeInputRow(content, "Trig FOV", TRIG.FOV)
 local trigDelayRow = makeInputRow(content, "Trig delay ms", TRIG.Delay)
 local trigDistRow = makeInputRow(content, "Trig max dist", TRIG.MaxDist)
 local trigHoldBtn = makeButtonRow(content, "Trigger hold", THEME.accent.Trig)
+
+makeSectionLabel(content, "STRETCH RES")
+local stretchApi = makeToggle(content, "Stretch", THEME.accent.Str)
+local stretchRatioBtn = makeButtonRow(content, "Aspect", THEME.accent.Str)
 
 makeSectionLabel(content, "СЛЕЖКА")
 local antiApi = makeToggle(content, "Anti", THEME.accent.Anti)
@@ -936,7 +958,112 @@ wsRow.OnApply(function(text, box)
     saveCfg()
 end)
 
--- ============ AIMBOT (ALWAYS-ON, HEAD, CAMERA) ============
+-- ============ STRETCH RES (3:4 default) ============
+local stretchOverlayTop, stretchOverlayBottom
+local stretchGui = Instance.new("ScreenGui")
+stretchGui.Name = "AgonyStretch"
+stretchGui.ResetOnSpawn = false
+stretchGui.DisplayOrder = 99
+stretchGui.IgnoreGuiInset = true
+stretchGui.Parent = player:WaitForChild("PlayerGui")
+
+local topBar = Instance.new("Frame")
+topBar.BackgroundColor3 = Color3.new(0, 0, 0)
+topBar.BorderSizePixel = 0
+topBar.Size = UDim2.new(1, 0, 0, 0)
+topBar.Position = UDim2.new(0, 0, 0, 0)
+topBar.ZIndex = 100
+topBar.Visible = false
+topBar.Parent = stretchGui
+
+local bottomBar = Instance.new("Frame")
+bottomBar.BackgroundColor3 = Color3.new(0, 0, 0)
+bottomBar.BorderSizePixel = 0
+bottomBar.Size = UDim2.new(1, 0, 0, 0)
+bottomBar.Position = UDim2.new(0, 0, 1, 0)
+bottomBar.AnchorPoint = Vector2.new(0, 1)
+bottomBar.ZIndex = 100
+bottomBar.Visible = false
+bottomBar.Parent = stretchGui
+
+local function parseRatio(str)
+    local w, h = string.match(str, "^(%d+):(%d+)$")
+    w = tonumber(w) h = tonumber(h)
+    if not w or not h or h == 0 then return 4, 3 end
+    return w, h
+end
+
+local function applyStretch()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local vp = cam.ViewportSize
+    if not STRETCH.Enabled then
+        topBar.Visible = false
+        bottomBar.Visible = false
+        cam.FieldOfView = 70
+        return
+    end
+    local rw, rh = parseRatio(STRETCH.Ratio)
+    -- желаемое соотношение: rw / rh
+    -- экран: vp.X / vp.Y
+    local targetAspect = rw / rh
+    local currentAspect = vp.X / vp.Y
+    if currentAspect > targetAspect then
+        -- экран шире, чем нужно: добавляем чёрные полосы по бокам? 
+        -- Для 3:4 (уже) — полосы сверху/снизу не нужны, наоборот: 
+        -- "растяг" в шутерах = вертикальный FOV больше, картинка вытянута.
+        -- Реализуем через уменьшение FOV по вертикали/горизонтали:
+        -- Проще: меняем FieldOfView так, чтобы вертикальный FOV увеличился.
+        cam.FieldOfView = 70
+        topBar.Visible = false
+        bottomBar.Visible = false
+    else
+        cam.FieldOfView = 70
+        topBar.Visible = false
+        bottomBar.Visible = false
+    end
+    -- Дополнительно: растягиваем через UIScale? Нет, растяг в Roblox —
+    -- это в основном изменение FOV и соотношения сторон окна.
+    -- Поэтому:
+    -- 1) Меняем FOV: для 3:4 делаем FOV по вертикали больше.
+    local verticalFov = 70
+    if targetAspect < 1 then
+        -- 3:4 = 0.75, вертикальный FOV больше
+        verticalFov = 70 / targetAspect
+    end
+    cam.FieldOfView = math.clamp(verticalFov, 30, 120)
+end
+
+local function setStretch(state)
+    STRETCH.Enabled = state
+    stretchApi.set(state)
+    applyStretch()
+    setStatus(state and ("Stretch ON (" .. STRETCH.Ratio .. ")") or "Stretch OFF")
+    saveCfg()
+end
+
+stretchApi.clicked(function()
+    setStretch(not STRETCH.Enabled)
+end)
+
+stretchRatioBtn.set(STRETCH.Ratio)
+stretchRatioBtn.clicked(function()
+    local list = { "3:4", "4:3", "16:9", "16:10", "21:9", "1:1" }
+    local idx = table.find(list, STRETCH.Ratio)
+    if idx and list[idx + 1] then
+        STRETCH.Ratio = list[idx + 1]
+    else
+        STRETCH.Ratio = list[1]
+    end
+    stretchRatioBtn.set(STRETCH.Ratio)
+    applyStretch()
+    setStatus("Aspect: " .. STRETCH.Ratio)
+    saveCfg()
+end)
+
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyStretch)
+
+-- ============ AIMBOT (ALWAYS-ON, HEAD, CAMERA, CENTER FIX) ============
 local aimCircleGui = Instance.new("Frame")
 aimCircleGui.Name = "AimFovCircle"
 aimCircleGui.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -954,6 +1081,19 @@ aimCircleStroke.Color = THEME.accent.Aim
 aimCircleStroke.Thickness = 1.5
 aimCircleStroke.Transparency = 0.4
 aimCircleStroke.Parent = aimCircleGui
+
+local centerDot = Instance.new("Frame")
+centerDot.Name = "CenterDot"
+centerDot.AnchorPoint = Vector2.new(0.5, 0.5)
+centerDot.Position = UDim2.fromScale(0.5, 0.5)
+centerDot.Size = UDim2.fromOffset(4, 4)
+centerDot.BackgroundColor3 = THEME.accent.Aim
+centerDot.BorderSizePixel = 0
+centerDot.ZIndex = 11
+centerDot.Parent = screenGui
+local centerDotCorner = Instance.new("UICorner")
+centerDotCorner.CornerRadius = UDim.new(1, 0)
+centerDotCorner.Parent = centerDot
 
 local trigCircleGui = Instance.new("Frame")
 trigCircleGui.Name = "TrigFovCircle"
@@ -977,8 +1117,7 @@ local function getScreenCenter()
     local cam = workspace.CurrentCamera
     if not cam then return Vector2.new(0, 0) end
     local vp = cam.ViewportSize
-    local inset = GuiService:GetGuiInset()
-    return Vector2.new(vp.X / 2 + inset.X, vp.Y / 2 + inset.Y)
+    return Vector2.new(vp.X / 2, vp.Y / 2)
 end
 
 local function updateCircles()
@@ -989,9 +1128,9 @@ local function updateCircles()
     local c = getScreenCenter()
     aimCircleGui.Position = UDim2.fromOffset(c.X, c.Y)
     trigCircleGui.Position = UDim2.fromOffset(c.X, c.Y)
+    centerDot.Visible = AIM.Enabled
 end
 
--- всегда ищем голову
 local function getTargetInFOV(fov, maxDist)
     local cam = workspace.CurrentCamera
     if not cam then return nil end
@@ -1037,7 +1176,6 @@ local function getTargetInFOV(fov, maxDist)
     return best
 end
 
--- Камера в Scriptable, чтобы CFrame не перетирался движком (1-е лицо)
 local savedCamType = Enum.CameraType.Custom
 local camLocked = false
 
@@ -1679,6 +1817,7 @@ player.CharacterAdded:Connect(function(char)
     task.wait(1)
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if hrp then Anti.SafePos = hrp.Position end
+    applyStretch()
 end)
 
 Players.PlayerRemoving:Connect(function(plr)
@@ -1705,7 +1844,10 @@ do
     aimApi.set(AIM.Enabled)
     trigApi.set(TRIG.Enabled)
     trigHoldBtn.set(TRIG.Hold and "ON" or "OFF")
+    stretchApi.set(STRETCH.Enabled)
+    stretchRatioBtn.set(STRETCH.Ratio)
     updateCircles()
+    applyStretch()
 
     if type(savedStates) == "table" then
         if savedStates.Anti == false then Anti.AntiFling = false antiApi.set(false) end
@@ -1721,7 +1863,7 @@ do
             end)
         end)
     end
-    setStatus("AGONY loaded • always-on aim")
+    setStatus("AGONY loaded • always-on aim • stretch 3:4")
 end
 
-print("[AGONY] loaded | RShift — скрыть | Aimbot always-on (Head) | конфиг: " .. CFG_FILE)
+print("[AGONY] loaded | RShift — скрыть | Aimbot always-on (Head) | Stretch 3:4 | конфиг: " .. CFG_FILE)
