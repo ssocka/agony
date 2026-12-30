@@ -1,2420 +1,964 @@
 --[[
-    AGONY HUB v16 (LocalScript -> StarterPlayerScripts)
-    + Наводка на NPC (модели с Humanoid в workspace)
-    Auto Reload убран, Trigger Bot на месте
-    Silent Aim + красная обводка + LOS + Auto Shoot ПКМ->ЛКМ
-    ТЕМА: ЧЁРНЫЙ ФОН + ЧЁРНАЯ ОБВОДКА
+    SCRIPT v7 — "made levychess" / GUI "levchik"
+    Фиксы: настройка аимбота на лету (сброс aimState), аспект-ратио,
+           GUI переработана (секции, скругления, hover, сворачивание, масштаб)
+    Хоткеи: F Fly, V Noclip, U Aimbot, J InfJump, G Fling, H Меню,
+            P Panic / P+P (1.5с) Return
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local HttpService = game:GetService("HttpService")
-local ContextActionService = game:GetService("ContextActionService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
+local UIS = game:GetService("UserInputService")
+local Workspace = workspace
 
-local player = Players.LocalPlayer
+local LP = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local AUTHOR = "made levychess"
+local GUI_NAME = "levchik"
 
--- ============ STATE ============
-local flying = false
-local flySpeed = 60
-local noclipOn = false
-local speedHackOn = false
-local infJumpOn = false
-
-local SPEED_MULT = 6.25
-local JUMP_MULT = 1.4
-local DEFAULT_WALKSPEED = 16
-local DEFAULT_JUMPPOWER = 50
-
-local FLING_SPIN = 10000
-local TOUCH_BOOST = 3000
-
-local targetFlingOn = false
-local targetFlingPlayer = nil
-
--- Aimbot
-local aimbotOn = false
-local AIMBOT_KEY = Enum.KeyCode.U
-local AIMBOT_FOV = 180
-local AIMBOT_SMOOTH = 0.1
-local AIMBOT_MAX_DIST = 1000
-local aimbotTarget = nil
-local AIMBOT_IGNORE = {
-    ["andrey98877"] = true,
-}
-local RIVALS_HEAD = "HitboxHead"
-local RIVALS_BODY = "HitboxBody"
-local SHOW_FOV_CIRCLE = true
-
--- NPC
-local AIM_AT_NPC = true
-local NPC_CACHE = {}
-local NPC_SCAN_INTERVAL = 1.0
-local npcScanTimer = 0
-
--- Silent Aim
-local silentAimOn = false
-local SILENT_KEY = Enum.KeyCode.Y
-local SILENT_FOV = 250
-local SILENT_MAX_DIST = 1500
-local silentTarget = nil
-local silentHighlight = nil
-local silentHookStatus = "not installed"
-
--- Trigger Bot
-local triggerBotOn = false
-local TRIGGER_KEY = Enum.KeyCode.G
-local TRIGGER_DELAY = 0.06
-local triggerTimer = 0
-local triggerTarget = nil
-
--- Авто-стрельба
-local AUTO_SHOOT = true
-local AUTO_SHOOT_AIM_BUTTON = Enum.UserInputType.MouseButton2
-local AUTO_SHOOT_FIRE_BUTTON = Enum.UserInputType.MouseButton1
-local AUTO_SHOOT_DELAY = 0.08
-local AUTO_SHOOT_CHECK_LOS = true
-local AUTO_SHOOT_LOS_FROM_CAMERA = true
-local autoShootStage = 0
-local autoShootTimer = 0
-local autoShootTarget = nil
-
--- Tornado
-local tornadoOn = false
-local tornadoParts = {}
-local tornadoOrigin = nil
-local tornadoRadius = 25
-local tornadoHeight = 50
-local tornadoSpeed = 2.2
-local tornadoSpin = 120
-local tornadoMaxParts = 80
-local tornadoGrounded = {}
-
--- Anti-Fling
-local Anti = {
-    AntiFling = true,
-    ESP = true,
-    Tracers = true,
-    MaxVelocity = 150,
-    DetectionRange = 30,
-    Cooldown = false,
-    SafePos = nil,
-    LastAttacker = nil,
-    Highlights = {},
-    TracerFrames = {},
-    FlingerMark = {},
-    VelHistory = {},
-    Scores = {},
-}
-
--- Binds
-local BINDS = {
-    Fly = "P", Noclip = "N", Speed = "J",
-    TFling = "U", InfJump = "H", Tornado = "T",
-}
-
--- ============ CONFIG ============
-local CFG_FILE = "agony_config.json"
-
-local function saveCfg()
-    pcall(function()
-        local ignore = {}
-        for k, v in pairs(AIMBOT_IGNORE) do
-            if v then ignore[#ignore + 1] = k end
-        end
-        writefile(CFG_FILE, HttpService:JSONEncode({
-            binds = BINDS,
-            flySpeed = flySpeed,
-            wsMult = SPEED_MULT,
-            aimbot = {
-                fov = AIMBOT_FOV,
-                smooth = AIMBOT_SMOOTH,
-                maxDist = AIMBOT_MAX_DIST,
-                ignore = ignore,
-                showCircle = SHOW_FOV_CIRCLE,
-                aimAtNPC = AIM_AT_NPC,
-                autoShoot = AUTO_SHOOT,
-                autoAimButton = AUTO_SHOOT_AIM_BUTTON.Name,
-                autoFireButton = AUTO_SHOOT_FIRE_BUTTON.Name,
-                autoDelay = AUTO_SHOOT_DELAY,
-                autoLOS = AUTO_SHOOT_CHECK_LOS,
-                autoLOSCamera = AUTO_SHOOT_LOS_FROM_CAMERA,
-            },
-            silent = {
-                fov = SILENT_FOV,
-                maxDist = SILENT_MAX_DIST,
-            },
-            trigger = {
-                delay = TRIGGER_DELAY,
-            },
-            tornado = {
-                radius = tornadoRadius,
-                height = tornadoHeight,
-                speed = tornadoSpeed,
-                spin = tornadoSpin,
-                maxParts = tornadoMaxParts,
-            },
-            states = {
-                Fly = flying, Noclip = noclipOn,
-                Speed = speedHackOn, InfJump = infJumpOn,
-                Tornado = tornadoOn, Aimbot = aimbotOn,
-                SilentAim = silentAimOn, TriggerBot = triggerBotOn,
-                Anti = Anti.AntiFling, ESP = Anti.ESP, Tracers = Anti.Tracers,
-            },
-        }))
-    end)
-end
-
-local function loadCfg()
-    local ok, data = pcall(function()
-        if isfile and isfile(CFG_FILE) then
-            return HttpService:JSONDecode(readfile(CFG_FILE))
-        end
-    end)
-    if ok and type(data) == "table" then
-        if type(data.binds) == "table" then
-            for k, v in pairs(data.binds) do
-                if BINDS[k] ~= nil and type(v) == "string" then BINDS[k] = v end
-            end
-        end
-        if type(data.flySpeed) == "number" then flySpeed = math.clamp(math.floor(data.flySpeed), 1, 500) end
-        if type(data.wsMult) == "number" then SPEED_MULT = math.clamp(data.wsMult, 1, 100) end
-        if type(data.aimbot) == "table" then
-            local a = data.aimbot
-            if type(a.fov) == "number" then AIMBOT_FOV = math.clamp(a.fov, 20, 400) end
-            if type(a.smooth) == "number" then AIMBOT_SMOOTH = math.clamp(a.smooth, 0.05, 1) end
-            if type(a.maxDist) == "number" then AIMBOT_MAX_DIST = math.clamp(a.maxDist, 50, 2000) end
-            if type(a.showCircle) == "boolean" then SHOW_FOV_CIRCLE = a.showCircle end
-            if type(a.aimAtNPC) == "boolean" then AIM_AT_NPC = a.aimAtNPC end
-            if type(a.autoShoot) == "boolean" then AUTO_SHOOT = a.autoShoot end
-            if type(a.autoDelay) == "number" then AUTO_SHOOT_DELAY = math.clamp(a.autoDelay, 0.01, 1) end
-            if type(a.autoLOS) == "boolean" then AUTO_SHOOT_CHECK_LOS = a.autoLOS end
-            if type(a.autoLOSCamera) == "boolean" then AUTO_SHOOT_LOS_FROM_CAMERA = a.autoLOSCamera end
-            if type(a.autoAimButton) == "string" then
-                for _, ut in ipairs(Enum.UserInputType:GetEnumItems()) do
-                    if ut.Name == a.autoAimButton then AUTO_SHOOT_AIM_BUTTON = ut break end
-                end
-            end
-            if type(a.autoFireButton) == "string" then
-                for _, ut in ipairs(Enum.UserInputType:GetEnumItems()) do
-                    if ut.Name == a.autoFireButton then AUTO_SHOOT_FIRE_BUTTON = ut break end
-                end
-            end
-            if type(a.ignore) == "table" then
-                AIMBOT_IGNORE = {}
-                for _, name in ipairs(a.ignore) do
-                    if type(name) == "string" then AIMBOT_IGNORE[name] = true end
-                end
-            end
-        end
-        if type(data.silent) == "table" then
-            local s = data.silent
-            if type(s.fov) == "number" then SILENT_FOV = math.clamp(s.fov, 20, 400) end
-            if type(s.maxDist) == "number" then SILENT_MAX_DIST = math.clamp(s.maxDist, 50, 2000) end
-        end
-        if type(data.trigger) == "table" then
-            if type(data.trigger.delay) == "number" then TRIGGER_DELAY = math.clamp(data.trigger.delay, 0.01, 1) end
-        end
-        if type(data.tornado) == "table" then
-            local t = data.tornado
-            if type(t.radius) == "number" then tornadoRadius = math.clamp(t.radius, 5, 80) end
-            if type(t.height) == "number" then tornadoHeight = math.clamp(t.height, 10, 150) end
-            if type(t.speed) == "number" then tornadoSpeed = math.clamp(t.speed, 0.2, 8) end
-            if type(t.spin) == "number" then tornadoSpin = math.clamp(t.spin, 20, 600) end
-            if type(t.maxParts) == "number" then tornadoMaxParts = math.clamp(math.floor(t.maxParts), 10, 200) end
-        end
-        return data.states
-    end
-    return nil
-end
-local savedStates = loadCfg()
-
--- ============ ЧЁРНАЯ ТЕМА ============
-local THEME = {
-    bg          = Color3.fromRGB(0, 0, 0),
-    header      = Color3.fromRGB(10, 10, 10),
-    row         = Color3.fromRGB(18, 18, 18),
-    rowHover    = Color3.fromRGB(30, 30, 30),
-    text        = Color3.fromRGB(240, 240, 240),
-    subtext     = Color3.fromRGB(140, 140, 140),
-    button      = Color3.fromRGB(25, 25, 25),
-    switchOff   = Color3.fromRGB(50, 50, 50),
-    inputBg     = Color3.fromRGB(8, 8, 8),
-    on          = Color3.fromRGB(150, 80, 255),
-    protect     = Color3.fromRGB(0, 0, 0),
-    accent      = {
-        Fly = Color3.fromRGB(130, 90, 255),
-        Noclip = Color3.fromRGB(110, 60, 200),
-        Speed = Color3.fromRGB(220, 70, 180),
-        TFling = Color3.fromRGB(230, 80, 200),
-        InfJump = Color3.fromRGB(90, 150, 255),
-        Anti = Color3.fromRGB(160, 120, 255),
-        Esp = Color3.fromRGB(150, 110, 255),
-        Tornado = Color3.fromRGB(170, 100, 255),
-        Aimbot = Color3.fromRGB(255, 100, 100),
-        Silent = Color3.fromRGB(255, 40, 40),
-        Trigger = Color3.fromRGB(255, 160, 60),
+-- ============ КОНФИГ ============
+local Config = {
+    Fly = { Enabled = false, Speed = 60, Acceleration = 0.12, Damping = 0.10, Key = Enum.KeyCode.F },
+    Noclip = { Enabled = false, Key = Enum.KeyCode.V },
+    Aimbot = {
+        Enabled = false, Smoothness = 0.10, FOV = 120, Part = "Head",
+        Key = Enum.KeyCode.U, ShowFOV = true, SubSteps = 6, Deadzone = 3,
     },
+    ESP = {
+        Enabled = true,
+        FillColor = Color3.fromRGB(0, 255, 100),
+        OutlineColor = Color3.fromRGB(255, 255, 255),
+        FillTransparency = 0.6,
+    },
+    Tracers = { Enabled = true, Color = Color3.fromRGB(255, 80, 80), Thickness = 2 },
+    Fling = { Enabled = false, Power = 250, Key = Enum.KeyCode.G },
+    Movement = { WalkSpeed = 16, JumpPower = 50, Apply = false },
+    InfiniteJump = { Enabled = false, Key = Enum.KeyCode.J },
+    MenuVisible = true,
+    WatermarkVisible = true,
 }
 
-local BLACK = Color3.fromRGB(0, 0, 0)
-local RED = Color3.fromRGB(255, 40, 40)
+-- ============ STEALTH ============
+local Stealth = {
+    Active = false, LastPanicTime = 0, ConfirmWindow = 1.5,
+    ReturnPending = false, AutoPanicEnabled = true,
+    ModeratorKeywords = {"Moderator", "Admin", "Owner", "Developer", "MOD", "ADMIN"},
+}
+local SavedState = nil
 
-local function corner(inst, r)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, r)
-    c.Parent = inst
+-- ============ СЛУЖЕБНЫЕ ============
+local function getChar() return LP.Character end
+local function getRoot()
+    local c = getChar()
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function getHumanoid()
+    local c = getChar()
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function safeCall(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then warn("[Script] " .. tostring(err)) end
+end
+local function getViewport() return Camera.ViewportSize end
+
+-- Аспект-ратио: компенсация под соотношение сторон и разрешение
+local function aspectCompensate(v)
+    local vp = getViewport()
+    local aspect = vp.X / vp.Y
+    local baseAspect = 16 / 9
+    -- масштаб от аспекта (ultrawide/4:3) + масштаб от разрешения (1920 база)
+    local aspectMul = math.clamp(aspect / baseAspect, 0.75, 1.35)
+    local resMul = math.clamp(vp.X / 1920, 0.7, 1.5)
+    return v * aspectMul * resMul
 end
 
--- ============ GUI ============
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "AgonyHub"
-screenGui.ResetOnSpawn = false
-screenGui.DisplayOrder = 100
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = player:WaitForChild("PlayerGui")
+-- ============ FLY ============
+local flyVel, flyAtt, flyAlign
+local currentFlyVelocity = Vector3.zero
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(260, 660)
-frame.Position = UDim2.fromOffset(24, 40)
-frame.BackgroundColor3 = THEME.bg
-frame.BorderSizePixel = 0
-frame.Active = false
-frame.Parent = screenGui
-corner(frame, 14)
-
-local frameStroke = Instance.new("UIStroke")
-frameStroke.Color = Color3.fromRGB(0, 0, 0)
-frameStroke.Thickness = 2
-frameStroke.Transparency = 0
-frameStroke.Parent = frame
-
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 40)
-header.BackgroundColor3 = THEME.header
-header.BorderSizePixel = 0
-header.Parent = frame
-corner(header, 14)
-
-local headerLabel = Instance.new("TextLabel")
-headerLabel.Size = UDim2.new(1, -90, 1, 0)
-headerLabel.Position = UDim2.fromOffset(12, 0)
-headerLabel.BackgroundTransparency = 1
-headerLabel.Text = "AGONY"
-headerLabel.TextColor3 = THEME.text
-headerLabel.Font = Enum.Font.GothamBold
-headerLabel.TextSize = 15
-headerLabel.TextXAlignment = Enum.TextXAlignment.Left
-headerLabel.Parent = header
-
-local function headerBtn(txt, xoff)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(26, 26)
-    b.AnchorPoint = Vector2.new(1, 0)
-    b.Position = UDim2.new(1, xoff, 0, 7)
-    b.BackgroundColor3 = THEME.button
-    b.Text = txt
-    b.TextColor3 = THEME.text
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
-    b.AutoButtonColor = true
-    b.Parent = header
-    corner(b, 8)
-    return b
+local function stopFly()
+    currentFlyVelocity = Vector3.zero
+    if flyVel then flyVel:Destroy() flyVel = nil end
+    if flyAtt then flyAtt:Destroy() flyAtt = nil end
+    if flyAlign then flyAlign:Destroy() flyAlign = nil end
+    local hum = getHumanoid()
+    if hum then hum.PlatformStand = false hum.AutoRotate = true end
 end
 
-local minBtn = headerBtn("–", -8)
-local maxBtn = headerBtn("□", -40)
-
-local content = Instance.new("ScrollingFrame")
-content.Position = UDim2.fromOffset(8, 46)
-content.Size = UDim2.new(1, -16, 1, -74)
-content.BackgroundTransparency = 1
-content.BorderSizePixel = 0
-content.ScrollBarThickness = 3
-content.ScrollBarImageColor3 = Color3.fromRGB(0, 0, 0)
-content.CanvasSize = UDim2.new()
-content.AutomaticCanvasSize = Enum.AutomaticSize.Y
-content.Parent = frame
-
-local list = Instance.new("UIListLayout")
-list.Padding = UDim.new(0, 5)
-list.SortOrder = Enum.SortOrder.LayoutOrder
-list.Parent = content
-
-local statusLabel = Instance.new("TextLabel")
-statusLabel.AnchorPoint = Vector2.new(0, 1)
-statusLabel.Position = UDim2.new(0, 10, 1, -8)
-statusLabel.Size = UDim2.new(1, -20, 0, 14)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Ready"
-statusLabel.TextColor3 = THEME.subtext
-statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextSize = 11
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-statusLabel.Parent = frame
-
-local function setStatus(text)
-    statusLabel.Text = text
-end
-
-local function toggleHub()
-    frame.Visible = not frame.Visible
-end
-minBtn.Activated:Connect(toggleHub)
-
-UserInputService.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.KeyCode == Enum.KeyCode.RightShift then toggleHub() end
-end)
-
-local dragging = false
-local dragStart, frameStart
-local maximized = false
-local savedGeom
-
-local function clampFramePos()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local vp = cam.ViewportSize
-    local p = frame.Position
-    frame.Position = UDim2.new(
-        p.X.Scale, math.clamp(p.X.Offset, -(frame.Size.X.Offset - 60), math.max(60, vp.X - 60)),
-        p.Y.Scale, math.clamp(p.Y.Offset, 0, math.max(8, vp.Y - 40))
-    )
-end
-
-header.InputBegan:Connect(function(input)
-    if maximized then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        frameStart = frame.Position
-    end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-    if not dragging then return end
-    if input.UserInputType ~= Enum.UserInputType.MouseMovement
-        and input.UserInputType ~= Enum.UserInputType.Touch then return end
-    local delta = input.Position - dragStart
-    frame.Position = UDim2.new(
-        frameStart.X.Scale, frameStart.X.Offset + delta.X,
-        frameStart.Y.Scale, frameStart.Y.Offset + delta.Y
-    )
-    clampFramePos()
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-    end
-end)
-
-local function toggleMaximize()
-    if maximized then
-        maximized = false
-        if savedGeom then
-            frame.Size = savedGeom.size
-            frame.Position = savedGeom.pos
-        end
-    else
-        maximized = true
-        savedGeom = { size = frame.Size, pos = frame.Position }
-        local cam = workspace.CurrentCamera
-        local vp = cam and cam.ViewportSize or Vector2.new(1200, 700)
-        frame.Position = UDim2.fromOffset(8, 8)
-        frame.Size = UDim2.fromOffset(math.max(260, vp.X - 16), math.max(200, vp.Y - 52))
-    end
-    clampFramePos()
-end
-maxBtn.Activated:Connect(toggleMaximize)
-
-workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(clampFramePos)
-
--- ============ UI HELPERS ============
-local layoutOrder = 0
-local function nextOrder()
-    layoutOrder += 1
-    return layoutOrder
-end
-
-local function makeSectionLabel(parent, text)
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, 0, 0, 14)
-    l.BackgroundTransparency = 1
-    l.Text = text
-    l.TextColor3 = THEME.subtext
-    l.Font = Enum.Font.GothamBold
-    l.TextSize = 10
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.LayoutOrder = nextOrder()
-    l.Parent = parent
-    return l
-end
-
-local function makeToggle(parent, labelText, accentColor)
-    local row = Instance.new("TextButton")
-    row.Size = UDim2.new(1, 0, 0, 32)
-    row.BackgroundColor3 = THEME.row
-    row.Text = ""
-    row.AutoButtonColor = false
-    row.BorderSizePixel = 0
-    row.LayoutOrder = nextOrder()
-    row.Parent = parent
-    corner(row, 10)
-
-    local name = Instance.new("TextLabel")
-    name.Size = UDim2.new(1, -60, 1, 0)
-    name.Position = UDim2.fromOffset(10, 0)
-    name.BackgroundTransparency = 1
-    name.Text = labelText
-    name.TextColor3 = THEME.text
-    name.Font = Enum.Font.GothamMedium
-    name.TextSize = 12
-    name.TextXAlignment = Enum.TextXAlignment.Left
-    name.Parent = row
-
-    local track = Instance.new("Frame")
-    track.AnchorPoint = Vector2.new(1, 0.5)
-    track.Position = UDim2.new(1, -10, 0.5, 0)
-    track.Size = UDim2.fromOffset(34, 18)
-    track.BackgroundColor3 = THEME.switchOff
-    track.BorderSizePixel = 0
-    track.Parent = row
-    corner(track, 9)
-
-    local knob = Instance.new("Frame")
-    knob.AnchorPoint = Vector2.new(0, 0.5)
-    knob.Position = UDim2.new(0, 3, 0.5, 0)
-    knob.Size = UDim2.fromOffset(12, 12)
-    knob.BackgroundColor3 = Color3.fromRGB(235, 228, 250)
-    knob.BorderSizePixel = 0
-    knob.Parent = track
-    corner(knob, 6)
-
-    row.MouseEnter:Connect(function()
-        TweenService:Create(row, TweenInfo.new(0.12), { BackgroundColor3 = THEME.rowHover }):Play()
-    end)
-    row.MouseLeave:Connect(function()
-        TweenService:Create(row, TweenInfo.new(0.12), { BackgroundColor3 = THEME.row }):Play()
-    end)
-
-    local api = { row = row, name = name }
-    function api.set(on)
-        track.BackgroundColor3 = on and THEME.on or THEME.switchOff
-        name.TextColor3 = on and accentColor or THEME.text
-        TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            Position = UDim2.new(0, on and 19 or 3, 0.5, 0)
-        }):Play()
-    end
-    function api.clicked(fn)
-        row.Activated:Connect(fn)
-    end
-    return api
-end
-
-local function makeInputRow(parent, labelText, initial)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 32)
-    row.BackgroundColor3 = THEME.row
-    row.BorderSizePixel = 0
-    row.LayoutOrder = nextOrder()
-    row.Parent = parent
-    corner(row, 10)
-
-    local name = Instance.new("TextLabel")
-    name.Size = UDim2.new(1, -110, 1, 0)
-    name.Position = UDim2.fromOffset(10, 0)
-    name.BackgroundTransparency = 1
-    name.Text = labelText
-    name.TextColor3 = THEME.text
-    name.Font = Enum.Font.GothamMedium
-    name.TextSize = 12
-    name.TextXAlignment = Enum.TextXAlignment.Left
-    name.Parent = row
-
-    local box = Instance.new("TextBox")
-    box.AnchorPoint = Vector2.new(1, 0.5)
-    box.Position = UDim2.new(1, -10, 0.5, 0)
-    box.Size = UDim2.fromOffset(84, 22)
-    box.BackgroundColor3 = THEME.inputBg
-    box.Text = tostring(initial)
-    box.PlaceholderText = labelText
-    box.TextColor3 = Color3.new(1, 1, 1)
-    box.PlaceholderColor3 = THEME.subtext
-    box.Font = Enum.Font.Gotham
-    box.TextSize = 12
-    box.ClearTextOnFocus = false
-    box.Parent = row
-    corner(box, 7)
-
-    local applyCb = nil
-    box.FocusLost:Connect(function()
-        if applyCb then applyCb(box.Text, box) end
-    end)
-
-    local api = { box = box }
-    function api.OnApply(fn) applyCb = fn end
-    return api
-end
-
-local function makeButtonPicker(parent, labelText, currentType, onSelect)
-    local row = Instance.new("TextButton")
-    row.Size = UDim2.new(1, 0, 0, 32)
-    row.BackgroundColor3 = THEME.row
-    row.Text = ""
-    row.AutoButtonColor = false
-    row.BorderSizePixel = 0
-    row.LayoutOrder = nextOrder()
-    row.Parent = parent
-    corner(row, 10)
-
-    local name = Instance.new("TextLabel")
-    name.Size = UDim2.new(1, -120, 1, 0)
-    name.Position = UDim2.fromOffset(10, 0)
-    name.BackgroundTransparency = 1
-    name.Text = labelText
-    name.TextColor3 = THEME.text
-    name.Font = Enum.Font.GothamMedium
-    name.TextSize = 12
-    name.TextXAlignment = Enum.TextXAlignment.Left
-    name.Parent = row
-
-    local btn = Instance.new("TextButton")
-    btn.AnchorPoint = Vector2.new(1, 0.5)
-    btn.Position = UDim2.new(1, -10, 0.5, 0)
-    btn.Size = UDim2.fromOffset(100, 22)
-    btn.BackgroundColor3 = THEME.inputBg
-    btn.Text = currentType.Name
-    btn.TextColor3 = Color3.fromRGB(210, 216, 226)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 11
-    btn.AutoButtonColor = true
-    btn.Parent = row
-    corner(btn, 7)
-
-    local options = {
-        Enum.UserInputType.MouseButton1,
-        Enum.UserInputType.MouseButton2,
-        Enum.UserInputType.MouseButton3,
-    }
-    local idx = 1
-    for i, o in ipairs(options) do
-        if o == currentType then idx = i break end
-    end
-
-    btn.Activated:Connect(function()
-        idx = idx % #options + 1
-        btn.Text = options[idx].Name
-        onSelect(options[idx])
-        saveCfg()
-    end)
-
-    local api = { btn = btn, options = options }
-    function api.set(t)
-        for i, o in ipairs(options) do
-            if o == t then idx = i break end
-        end
-        btn.Text = t.Name
-    end
-    return api
-end
-
--- ============ ROWS ============
-makeSectionLabel(content, "ОСНОВНОЕ")
-local flyApi = makeToggle(content, "Fly", THEME.accent.Fly)
-local noclipApi = makeToggle(content, "Noclip", THEME.accent.Noclip)
-local hackApi = makeToggle(content, "Speed", THEME.accent.Speed)
-local tfApi = makeToggle(content, "TFling", THEME.accent.TFling)
-local infApi = makeToggle(content, "Infinite Jump", THEME.accent.InfJump)
-local speedRow = makeInputRow(content, "Fly speed", flySpeed)
-local wsRow = makeInputRow(content, "WS множитель", SPEED_MULT)
-
-makeSectionLabel(content, "АИМБОТ (RIVALS, клавиша U)")
-local aimApi = makeToggle(content, "Aimbot", THEME.accent.Aimbot)
-local aimFovRow = makeInputRow(content, "FOV", AIMBOT_FOV)
-local aimSmoothRow = makeInputRow(content, "Smooth", AIMBOT_SMOOTH)
-local aimDistRow = makeInputRow(content, "Макс дист", AIMBOT_MAX_DIST)
-local aimCircleApi = makeToggle(content, "Показать круг", THEME.accent.Aimbot)
-local aimNpcApi = makeToggle(content, "Аим на NPC", THEME.accent.Aimbot)
-
-makeSectionLabel(content, "SILENT AIM (клавиша Y)")
-local silentApi = makeToggle(content, "Silent Aim", THEME.accent.Silent)
-local silentFovRow = makeInputRow(content, "Silent FOV", SILENT_FOV)
-local silentDistRow = makeInputRow(content, "Silent дист", SILENT_MAX_DIST)
-
-makeSectionLabel(content, "TRIGGER BOT (клавиша G)")
-local triggerApi = makeToggle(content, "Trigger Bot", THEME.accent.Trigger)
-local triggerDelayRow = makeInputRow(content, "Trigger задержка", TRIGGER_DELAY)
-
-makeSectionLabel(content, "АВТО-СТРЕЛЬБА (ПКМ -> ЛКМ)")
-local autoShootApi = makeToggle(content, "Auto Shoot", THEME.accent.Aimbot)
-local autoLosApi = makeToggle(content, "Проверка LOS", THEME.accent.Aimbot)
-local autoLosCamApi = makeToggle(content, "LOS от камеры", THEME.accent.Aimbot)
-local autoDelayRow = makeInputRow(content, "Задержка", AUTO_SHOOT_DELAY)
-
-local autoAimBtnPicker = makeButtonPicker(content, "Кнопка прицела", AUTO_SHOOT_AIM_BUTTON, function(t)
-    AUTO_SHOOT_AIM_BUTTON = t
-    setStatus("Прицел -> " .. t.Name)
-end)
-local autoFireBtnPicker = makeButtonPicker(content, "Кнопка выстрела", AUTO_SHOOT_FIRE_BUTTON, function(t)
-    AUTO_SHOOT_FIRE_BUTTON = t
-    setStatus("Выстрел -> " .. t.Name)
-end)
-
-local ignoreLabel = Instance.new("TextLabel")
-ignoreLabel.Size = UDim2.new(1, 0, 0, 14)
-ignoreLabel.BackgroundTransparency = 1
-ignoreLabel.Text = "ИГНОР-ЛИСТ (ник/имя NPC через запятую)"
-ignoreLabel.TextColor3 = THEME.subtext
-ignoreLabel.Font = Enum.Font.GothamBold
-ignoreLabel.TextSize = 10
-ignoreLabel.TextXAlignment = Enum.TextXAlignment.Left
-ignoreLabel.LayoutOrder = nextOrder()
-ignoreLabel.Parent = content
-
-local ignoreRow = Instance.new("Frame")
-ignoreRow.Size = UDim2.new(1, 0, 0, 32)
-ignoreRow.BackgroundColor3 = THEME.row
-ignoreRow.BorderSizePixel = 0
-ignoreRow.LayoutOrder = nextOrder()
-ignoreRow.Parent = content
-corner(ignoreRow, 10)
-
-local ignoreBox = Instance.new("TextBox")
-ignoreBox.AnchorPoint = Vector2.new(1, 0.5)
-ignoreBox.Position = UDim2.new(1, -10, 0.5, 0)
-ignoreBox.Size = UDim2.new(1, -20, 0, 22)
-ignoreBox.BackgroundColor3 = THEME.inputBg
-ignoreBox.Text = ""
-ignoreBox.PlaceholderText = "andrey98877"
-ignoreBox.TextColor3 = Color3.new(1, 1, 1)
-ignoreBox.PlaceholderColor3 = THEME.subtext
-ignoreBox.Font = Enum.Font.Gotham
-ignoreBox.TextSize = 11
-ignoreBox.ClearTextOnFocus = false
-ignoreBox.Parent = ignoreRow
-corner(ignoreBox, 7)
-
-local function refreshIgnoreBox()
-    local names = {}
-    for name, on in pairs(AIMBOT_IGNORE) do
-        if on then names[#names + 1] = name end
-    end
-    table.sort(names)
-    ignoreBox.Text = table.concat(names, ",")
-end
-
-ignoreBox.FocusLost:Connect(function()
-    AIMBOT_IGNORE = {}
-    for name in string.gmatch(ignoreBox.Text, "[^,%s]+") do
-        if #name > 0 then AIMBOT_IGNORE[name] = true end
-    end
-    refreshIgnoreBox()
-    setStatus("Игнор-лист обновлён")
-    saveCfg()
-end)
-
-makeSectionLabel(content, "СЛЕЖКА")
-local antiApi = makeToggle(content, "Anti", THEME.accent.Anti)
-local espApi = makeToggle(content, "ESP", THEME.accent.Esp)
-local trcApi = makeToggle(content, "Tracers", THEME.accent.Esp)
-
-makeSectionLabel(content, "ТОРНАДО (реальные блоки)")
-local tornadoApi = makeToggle(content, "Tornado", THEME.accent.Tornado)
-local trRadRow = makeInputRow(content, "Радиус", tornadoRadius)
-local trHeightRow = makeInputRow(content, "Высота", tornadoHeight)
-local trSpeedRow = makeInputRow(content, "Скорость", tornadoSpeed)
-local trSpinRow = makeInputRow(content, "Вращение", tornadoSpin)
-local trCountRow = makeInputRow(content, "Макс блоков", tornadoMaxParts)
-
--- ============ GAME HELPERS ============
-local attachment, linearVel, alignOri
-
-local function getRoot(char)
-    if not char then char = player.Character end
-    if not char then return nil, nil end
-    return char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
-end
-
-local function cleanupPhysics()
-    if linearVel then linearVel:Destroy() linearVel = nil end
-    if alignOri then alignOri:Destroy() alignOri = nil end
-    if attachment then attachment:Destroy() attachment = nil end
-end
-
-local function isAlive(char)
-    if not char then return false end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    return hum and hum.Health > 0
-end
-
--- ============ NPC СКАНЕР ============
-local function scanNPCs()
-    local list = {}
-    for _, desc in ipairs(workspace:GetDescendants()) do
-        if desc:IsA("Model") then
-            local hum = desc:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 then
-                if desc ~= player.Character and not desc:IsDescendantOf(player.Character) then
-                    local head = desc:FindFirstChild(RIVALS_HEAD)
-                        or desc:FindFirstChild("Head")
-                        or desc:FindFirstChild("HumanoidRootPart")
-                    if head then
-                        table.insert(list, { model = desc, part = head, name = desc.Name })
-                    end
-                end
-            end
-        end
-    end
-    return list
-end
-
--- ============ FOV CIRCLE ============
-local fovCircle = nil
-local fovCircleMode = "none"
-
-local function initFovCircle()
-    if fovCircle then return end
-    if Drawing then
-        local ok, obj = pcall(function() return Drawing.new("Circle") end)
-        if ok and obj then
-            fovCircle = obj
-            fovCircleMode = "drawing"
-            fovCircle.Thickness = 2
-            fovCircle.NumSides = 64
-            fovCircle.Filled = false
-            fovCircle.Transparency = 1
-            fovCircle.Visible = false
-            return
-        end
-    end
-    local ok, f = pcall(function()
-        local fr = Instance.new("Frame")
-        fr.Name = "FovCircle"
-        fr.BackgroundTransparency = 1
-        fr.BorderSizePixel = 0
-        fr.AnchorPoint = Vector2.new(0.5, 0.5)
-        fr.Parent = screenGui
-        local stroke = Instance.new("UIStroke")
-        stroke.Thickness = 2
-        stroke.Color = Color3.fromRGB(255, 0, 0)
-        stroke.Parent = fr
-        local cc = Instance.new("UICorner")
-        cc.CornerRadius = UDim.new(1, 0)
-        cc.Parent = fr
-        return fr
-    end)
-    if ok and f then
-        fovCircle = f
-        fovCircleMode = "frame"
-        fovCircle.Visible = false
-    end
-end
-
-local function updateFovCircle()
-    if not fovCircle then return end
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local vp = cam.ViewportSize
-    local center = Vector2.new(vp.X / 2, vp.Y / 2)
-    local radius = (AIMBOT_FOV / 2) * (vp.Y / 90)
-    local visible = aimbotOn and SHOW_FOV_CIRCLE
-
-    if fovCircleMode == "drawing" then
-        fovCircle.Position = center
-        fovCircle.Radius = radius
-        fovCircle.Visible = visible
-        local hue = (tick() * 0.3) % 1
-        fovCircle.Color = Color3.fromHSV(hue, 1, 1)
-    elseif fovCircleMode == "frame" then
-        fovCircle.Visible = visible
-        fovCircle.Size = UDim2.fromOffset(radius * 2, radius * 2)
-        fovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
-        local stroke = fovCircle:FindFirstChildOfClass("UIStroke")
-        if stroke then
-            local hue = (tick() * 0.3) % 1
-            stroke.Color = Color3.fromHSV(hue, 1, 1)
-        end
-    end
-end
-
-initFovCircle()
-RunService.RenderStepped:Connect(updateFovCircle)
-
--- ============ AIMBOT ============
-local function getRivalsTarget()
-    local cam = workspace.CurrentCamera
-    if not cam then return nil end
-    local camCF = cam.CFrame
-    local camPos = camCF.Position
-    local camLook = camCF.LookVector
-    local myRoot = getRoot()
-    if not myRoot then return nil end
-
-    local halfFov = math.clamp(AIMBOT_FOV / 2, 1, 180)
-    local fovCos = math.cos(math.rad(halfFov))
-
-    local best, bestDot = nil, fovCos
-    local bestDist = AIMBOT_MAX_DIST
-
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character then
-            if not AIMBOT_IGNORE[p.Name] and not AIMBOT_IGNORE[p.DisplayName] then
-                local hum = p.Character:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then
-                    local part = p.Character:FindFirstChild(RIVALS_HEAD)
-                        or p.Character:FindFirstChild("Head")
-                        or p.Character:FindFirstChild("HumanoidRootPart")
-                    if part then
-                        local to = part.Position - camPos
-                        local dist = to.Magnitude
-                        if dist > 0.5 and dist <= bestDist then
-                            local dot = camLook:Dot(to.Unit)
-                            if dot > bestDot then
-                                bestDot = dot
-                                best = part
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    if AIM_AT_NPC then
-        for _, npc in ipairs(NPC_CACHE) do
-            local model = npc.model
-            if model and model.Parent then
-                local hum = model:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then
-                    if not AIMBOT_IGNORE[model.Name] then
-                        local part = model:FindFirstChild(RIVALS_HEAD)
-                            or model:FindFirstChild("Head")
-                            or model:FindFirstChild("HumanoidRootPart")
-                        if part then
-                            local to = part.Position - camPos
-                            local dist = to.Magnitude
-                            if dist > 0.5 and dist <= bestDist then
-                                local dot = camLook:Dot(to.Unit)
-                                if dot > bestDot then
-                                    bestDot = dot
-                                    best = part
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    return best
-end
-
-local function moveMouseTo(target)
-    local cam = workspace.CurrentCamera
-    if not cam or not target then return end
-
-    local camCF = cam.CFrame
-    local camPos = camCF.Position
-    local camLook = camCF.LookVector
-    local camRight = camCF.RightVector
-    local camUp = camCF.UpVector
-
-    local to = target.Position - camPos
-    if to.Magnitude < 0.5 then return end
-    local toDir = to.Unit
-
-    local dotRight = camLook:Dot(toDir)
-    local right = camRight:Dot(toDir)
-    local up = camUp:Dot(toDir)
-
-    local deltaX, deltaY
-    if dotRight > 0 then
-        local screenPos, onScreen = cam:WorldToViewportPoint(target.Position)
-        if onScreen and screenPos.Z > 0 then
-            local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-            local d = Vector2.new(screenPos.X, screenPos.Y) - center
-            deltaX, deltaY = d.X, d.Y
-        else
-            deltaX = right * 500
-            deltaY = -up * 500
-        end
-    else
-        deltaX = right * 800
-        deltaY = -up * 800
-    end
-
-    local maxStep = 60
-    local mag = math.sqrt(deltaX * deltaX + deltaY * deltaY)
-    if mag > maxStep then
-        local k = maxStep / mag
-        deltaX = deltaX * k
-        deltaY = deltaY * k
-    end
-
-    local gain = math.clamp(AIMBOT_SMOOTH * 1.5, 0.1, 1)
-    deltaX = deltaX * gain
-    deltaY = deltaY * gain
-
-    pcall(function()
-        mousemoverel(deltaX, deltaY)
-    end)
-end
-
--- ============ SILENT AIM ============
-local function getSilentTarget()
-    local cam = workspace.CurrentCamera
-    if not cam then return nil end
-    local camCF = cam.CFrame
-    local camPos = camCF.Position
-    local camLook = camCF.LookVector
-    local myRoot = getRoot()
-    if not myRoot then return nil end
-
-    local halfFov = math.clamp(SILENT_FOV / 2, 1, 180)
-    local fovCos = math.cos(math.rad(halfFov))
-
-    local best, bestDot = nil, fovCos
-    local bestDist = SILENT_MAX_DIST
-
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character then
-            if not AIMBOT_IGNORE[p.Name] and not AIMBOT_IGNORE[p.DisplayName] then
-                local hum = p.Character:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then
-                    local part = p.Character:FindFirstChild(RIVALS_HEAD)
-                        or p.Character:FindFirstChild("Head")
-                        or p.Character:FindFirstChild("HumanoidRootPart")
-                    if part then
-                        local to = part.Position - camPos
-                        local dist = to.Magnitude
-                        if dist > 0.5 and dist <= bestDist then
-                            local dot = camLook:Dot(to.Unit)
-                            if dot > bestDot then
-                                bestDot = dot
-                                best = part
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    if AIM_AT_NPC then
-        for _, npc in ipairs(NPC_CACHE) do
-            local model = npc.model
-            if model and model.Parent then
-                local hum = model:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then
-                    if not AIMBOT_IGNORE[model.Name] then
-                        local part = model:FindFirstChild(RIVALS_HEAD)
-                            or model:FindFirstChild("Head")
-                            or model:FindFirstChild("HumanoidRootPart")
-                        if part then
-                            local to = part.Position - camPos
-                            local dist = to.Magnitude
-                            if dist > 0.5 and dist <= bestDist then
-                                local dot = camLook:Dot(to.Unit)
-                                if dot > bestDot then
-                                    bestDot = dot
-                                    best = part
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    return best
-end
-
-local silentHookInstalled = false
-local oldNamecall = nil
-
-local function installSilentHook()
-    if silentHookInstalled then return true end
-    if type(hookmetamethod) ~= "function" then
-        silentHookStatus = "blocked"
-        return false
-    end
-    local ok, err = pcall(function()
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            if silentAimOn and silentTarget then
-                local method = getnamecallmethod and getnamecallmethod() or ""
-                if method == "Raycast" or method == "FindPartOnRay" then
-                    local args = { ... }
-                    if #args >= 1 then
-                        local targetPos = silentTarget.Position
-                        if typeof(args[1]) == "Ray" then
-                            args[1] = Ray.new(args[1].Origin, (targetPos - args[1].Origin).Unit * args[1].Direction.Magnitude)
-                        elseif typeof(args[1]) == "Vector3" then
-                            args[1] = targetPos
-                        end
-                    end
-                    return oldNamecall(self, unpack(args))
-                end
-            end
-            return oldNamecall(self, ...)
-        end)
-    end)
-    if ok then
-        silentHookInstalled = true
-        silentHookStatus = "ready"
-        return true
-    else
-        silentHookStatus = "blocked"
-        return false
-    end
-end
-
-local function setSilentAim(state)
-    silentAimOn = state
-    silentApi.set(state)
-    if state then
-        if not silentHookInstalled then
-            installSilentHook()
-        end
-        if silentHookStatus == "ready" then
-            setStatus("Silent Aim ON (Y) • хук активен")
-        elseif silentHookStatus == "blocked" then
-            setStatus("Silent Aim: hooks:BLOCKED (Xeno не даёт хук)")
-        else
-            setStatus("Silent Aim ON (Y) • хук не установлен")
-        end
-    else
-        setStatus("Silent Aim OFF")
-    end
-    saveCfg()
-end
-
-local function updateSilentHighlight()
-    if not silentAimOn or not silentTarget then
-        if silentHighlight then
-            silentHighlight:Destroy()
-            silentHighlight = nil
-        end
-        return
-    end
-    local targetChar = silentTarget.Parent
-    if not targetChar then return end
-    if not silentHighlight then
-        silentHighlight = Instance.new("Highlight")
-        silentHighlight.FillColor = RED
-        silentHighlight.FillTransparency = 0.7
-        silentHighlight.OutlineColor = RED
-        silentHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        silentHighlight.Parent = screenGui
-    end
-    silentHighlight.Adornee = targetChar
-end
-
--- ============ LOS ============
-local function hasLineOfSight(target)
-    if not target then return false end
-    local cam = workspace.CurrentCamera
-    local myRoot = getRoot()
-    if not cam or not myRoot then return false end
-
-    local origin
-    if AUTO_SHOOT_LOS_FROM_CAMERA then
-        origin = cam.CFrame.Position
-    else
-        origin = myRoot.Position + Vector3.new(0, 1.5, 0)
-    end
-
-    local dir = target.Position - origin
-    local dist = dir.Magnitude
-    if dist < 1 then return true end
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    local excl = { player.Character }
-    params.FilterDescendantsInstances = excl
-    params.IgnoreWater = true
-
-    local result = workspace:Raycast(origin, dir.Unit * dist, params)
-    if not result then return true end
-
-    local hit = result.Instance
-    if hit == target or hit:IsDescendantOf(target.Parent) then return true end
-    local targetChar = target.Parent
-    if targetChar and hit:IsDescendantOf(targetChar) then return true end
-    return false
-end
-
--- ============ АВТО-СТРЕЛЬБА ============
-local function pressMouseButton(ut, down)
-    if down then
-        if ut == Enum.UserInputType.MouseButton1 then
-            if mouse1down then pcall(mouse1down) else pcall(function() mouse1click() end) end
-        elseif ut == Enum.UserInputType.MouseButton2 then
-            if mouse2down then pcall(mouse2down) else pcall(function() mouse2click() end) end
-        elseif ut == Enum.UserInputType.MouseButton3 then
-            if mouse3down then pcall(mouse3down) else pcall(function() mouse3click() end) end
-        end
-    else
-        if ut == Enum.UserInputType.MouseButton1 then
-            if mouse1up then pcall(mouse1up) end
-        elseif ut == Enum.UserInputType.MouseButton2 then
-            if mouse2up then pcall(mouse2up) end
-        elseif ut == Enum.UserInputType.MouseButton3 then
-            if mouse3up then pcall(mouse3up) end
-        end
-    end
-end
-
-local function resetAutoShoot()
-    autoShootStage = 0
-    autoShootTimer = 0
-    autoShootTarget = nil
-end
-
--- ============ MAIN RENDER LOOP ============
-RunService.RenderStepped:Connect(function(dt)
-    npcScanTimer += dt
-    if npcScanTimer >= NPC_SCAN_INTERVAL then
-        npcScanTimer = 0
-        pcall(function() NPC_CACHE = scanNPCs() end)
-    end
-
-    if aimbotOn then
-        local target = getRivalsTarget()
-        if target then
-            aimbotTarget = target
-            moveMouseTo(target)
-        else
-            aimbotTarget = nil
-        end
-    else
-        aimbotTarget = nil
-    end
-
-    if silentAimOn then
-        silentTarget = getSilentTarget()
-        updateSilentHighlight()
-    else
-        silentTarget = nil
-        updateSilentHighlight()
-    end
-
-    if triggerBotOn then
-        local cam = workspace.CurrentCamera
-        if cam then
-            local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-            local target = getRivalsTarget()
-            if target then
-                local screenPos, onScreen = cam:WorldToViewportPoint(target.Position)
-                if onScreen and screenPos.Z > 0 then
-                    local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                    if dist2D < 8 and hasLineOfSight(target) then
-                        triggerTimer += dt
-                        if triggerTimer >= TRIGGER_DELAY then
-                            triggerTimer = 0
-                            pressMouseButton(Enum.UserInputType.MouseButton1, true)
-                            task.delay(0.03, function()
-                                pressMouseButton(Enum.UserInputType.MouseButton1, false)
-                            end)
-                        end
-                    else
-                        triggerTimer = 0
-                    end
-                end
-            else
-                triggerTimer = 0
-            end
-        end
-    else
-        triggerTimer = 0
-    end
-
-    if aimbotOn and AUTO_SHOOT and aimbotTarget then
-        if AUTO_SHOOT_CHECK_LOS then
-            if not hasLineOfSight(aimbotTarget) then
-                if autoShootStage >= 1 then pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false) end
-                if autoShootStage >= 2 then pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false) end
-                resetAutoShoot()
-                return
-            end
-        end
-
-        if autoShootStage == 0 then
-            local cam = workspace.CurrentCamera
-            if cam then
-                local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-                local screenPos, onScreen = cam:WorldToViewportPoint(aimbotTarget.Position)
-                if onScreen and screenPos.Z > 0 then
-                    local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                    if dist2D < 5 then
-                        pressMouseButton(AUTO_SHOOT_AIM_BUTTON, true)
-                        autoShootStage = 1
-                        autoShootTimer = 0
-                        autoShootTarget = aimbotTarget
-                    end
-                end
-            end
-        elseif autoShootStage == 1 then
-            autoShootTimer += dt
-            if autoShootTimer >= AUTO_SHOOT_DELAY then
-                pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false)
-                pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, true)
-                autoShootStage = 2
-                autoShootTimer = 0
-            end
-        elseif autoShootStage == 2 then
-            autoShootTimer += dt
-            if autoShootTimer >= 0.05 then
-                pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false)
-                autoShootStage = 0
-                autoShootTimer = 0
-                autoShootTarget = nil
-            end
-        end
-    else
-        if autoShootStage ~= 0 then
-            if autoShootStage >= 1 then pressMouseButton(AUTO_SHOOT_AIM_BUTTON, false) end
-            if autoShootStage >= 2 then pressMouseButton(AUTO_SHOOT_FIRE_BUTTON, false) end
-            resetAutoShoot()
-        end
-    end
-end)
-
--- ============ FLY ANIMATION ============
-local flyAnimSaved = nil
-local flyAnimActive = false
-
-local function getMotor(char, name)
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not root then return nil end
-    local m = root:FindFirstChild(name)
-    if m and m:IsA("Motor6D") then return m end
-    local torso = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
-    if torso then
-        local m2 = torso:FindFirstChild(name)
-        if m2 and m2:IsA("Motor6D") then return m2 end
-    end
-    return nil
-end
-
-local function saveFlyAnim(char)
-    if flyAnimSaved then return end
-    flyAnimSaved = {}
-    local names = {
-        "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip", "Neck",
-        "RightUpperArm", "LeftUpperArm", "RightUpperLeg", "LeftUpperLeg",
-        "Waist", "Root",
-    }
-    for _, n in ipairs(names) do
-        local m = getMotor(char, n)
-        if m then
-            flyAnimSaved[n] = { motor = m, c0 = m.C0, c1 = m.C1 }
-        end
-    end
-end
-
-local function restoreFlyAnim()
-    if not flyAnimSaved then return end
-    for _, data in pairs(flyAnimSaved) do
-        if data.motor and data.motor.Parent then
-            pcall(function()
-                data.motor.C0 = data.c0
-                data.motor.C1 = data.c1
-            end)
-        end
-    end
-    flyAnimSaved = nil
-    flyAnimActive = false
-end
-
-local function applyFlyAnim(char)
-    if not char then return end
-    saveFlyAnim(char)
-    if not flyAnimSaved then return end
-
-    local function setMotor(name, cf)
-        local data = flyAnimSaved[name]
-        if data and data.motor and data.motor.Parent then
-            pcall(function() data.motor.C0 = cf end)
-        end
-    end
-
-    setMotor("Right Shoulder", CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(-80)))
-    setMotor("Left Shoulder",  CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(80)))
-    setMotor("RightUpperArm",  CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(-80)))
-    setMotor("LeftUpperArm",   CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(80)))
-
-    setMotor("Right Hip", CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(-4)))
-    setMotor("Left Hip",  CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(4)))
-    setMotor("RightUpperLeg", CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(-4)))
-    setMotor("LeftUpperLeg",  CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(4)))
-
-    setMotor("Neck", CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(10), 0, 0))
-    setMotor("Waist", CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-5), 0, 0))
-
-    flyAnimActive = true
-end
-
-local flyVertUp, flyVertDown = false, false
-
-local function bindFlyControls()
-    ContextActionService:BindAction("HubFlyUp", function(_, state)
-        flyVertUp = (state == Enum.UserInputState.Begin)
-        return Enum.ContextActionResult.Pass
-    end, true, Enum.KeyCode.Space, Enum.KeyCode.ButtonA, Enum.KeyCode.DPadUp)
-    ContextActionService:BindAction("HubFlyDown", function(_, state)
-        flyVertDown = (state == Enum.UserInputState.Begin)
-        return Enum.ContextActionResult.Pass
-    end, true, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonB, Enum.KeyCode.DPadDown)
-end
-
-local function unbindFlyControls()
-    pcall(function() ContextActionService:UnbindAction("HubFlyUp") end)
-    pcall(function() ContextActionService:UnbindAction("HubFlyDown") end)
-    flyVertUp, flyVertDown = false, false
-end
-
-RunService.RenderStepped:Connect(function()
-    local root, humanoid = getRoot()
-    if not (root and humanoid and isAlive(player.Character)) then return end
-    if not flying or not linearVel then return end
-
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-
-    local moveDir = Vector3.zero
-    if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir += cam.CFrame.LookVector end
-    if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir -= cam.CFrame.LookVector end
-    if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir += cam.CFrame.RightVector end
-    if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir -= cam.CFrame.RightVector end
-
-    if moveDir.Magnitude < 0.01 then
-        local md = humanoid.MoveDirection
-        if md.Magnitude > 0.01 then moveDir = md end
-    end
-
-    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.yAxis end
-    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir -= Vector3.yAxis end
-    if flyVertUp then moveDir += Vector3.yAxis end
-    if flyVertDown then moveDir -= Vector3.yAxis end
-
-    if moveDir.Magnitude > 0 then moveDir = moveDir.Unit end
-    linearVel.VectorVelocity = moveDir * flySpeed
-
-    if alignOri then
-        alignOri.CFrame = CFrame.lookAt(root.Position, root.Position + cam.CFrame.LookVector)
-    end
-end)
-
--- ============ TOGGLES ============
-local function setFlying(state)
-    local root, humanoid = getRoot()
-    if not root or not humanoid then
-        flying = false
-        flyApi.set(false)
-        return
-    end
-    flying = state
-    flyApi.set(state)
-
-    if flying then
-        cleanupPhysics()
-        humanoid.PlatformStand = true
-        attachment = Instance.new("Attachment")
-        attachment.Parent = root
-        linearVel = Instance.new("LinearVelocity")
-        linearVel.Attachment0 = attachment
-        linearVel.MaxForce = math.huge
-        linearVel.VectorVelocity = Vector3.zero
-        linearVel.Parent = root
-        alignOri = Instance.new("AlignOrientation")
-        alignOri.Attachment0 = attachment
-        alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
-        alignOri.RigidityEnabled = true
-        alignOri.MaxTorque = math.huge
-        alignOri.Parent = root
-        bindFlyControls()
-        applyFlyAnim(player.Character)
-        setStatus("Fly ON • speed " .. flySpeed)
-    else
-        cleanupPhysics()
-        unbindFlyControls()
-        restoreFlyAnim()
-        humanoid.PlatformStand = false
-        root.AssemblyAngularVelocity = Vector3.zero
-        setStatus("Fly OFF")
-    end
-    saveCfg()
-end
-
-local function setNoclip(state)
-    local char = player.Character
-    noclipOn = state and char ~= nil
-    noclipApi.set(noclipOn)
-    if not noclipOn and char then
-        for _, part in ipairs(char:GetDescendants()) do
-            if part:IsA("BasePart") then part.CanCollide = true end
-        end
-    end
-    setStatus(noclipOn and "Noclip ON" or "Noclip OFF")
-    saveCfg()
-end
-
-RunService.Stepped:Connect(function()
-    if not noclipOn then return end
-    local char = player.Character
-    if not char then return end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
-    end
-end)
-
-local speedBaseWS, speedBaseJP = nil, nil
-
-local function setSpeedHack(state)
-    local _, humanoid = getRoot()
-    if not humanoid then
-        speedHackOn = false
-        hackApi.set(false)
-        return
-    end
-    speedHackOn = state
-    hackApi.set(state)
-    speedBaseWS, speedBaseJP = nil, nil
-    if speedHackOn then
-        humanoid.UseJumpPower = true
-        setStatus("Speed ON • x" .. SPEED_MULT)
-    else
-        humanoid.WalkSpeed = DEFAULT_WALKSPEED
-        humanoid.JumpPower = DEFAULT_JUMPPOWER
-        setStatus("Speed OFF")
-    end
-    saveCfg()
-end
-
-RunService.Stepped:Connect(function()
-    if not speedHackOn then speedBaseWS, speedBaseJP = nil, nil return end
-    local _, humanoid = getRoot()
-    if not humanoid then return end
-
-    local ws = humanoid.WalkSpeed
-    if speedBaseWS == nil or math.abs(ws - speedBaseWS * SPEED_MULT) > 0.01 then speedBaseWS = ws end
-    humanoid.WalkSpeed = speedBaseWS * SPEED_MULT
-
-    local jp = humanoid.JumpPower
-    if speedBaseJP == nil or math.abs(jp - speedBaseJP * JUMP_MULT) > 0.01 then speedBaseJP = jp end
-    humanoid.JumpPower = speedBaseJP * JUMP_MULT
-end)
-
-UserInputService.JumpRequest:Connect(function()
-    if not infJumpOn then return end
-    local _, humanoid = getRoot()
-    if humanoid and isAlive(player.Character) then
-        humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
-end)
-
-local function setInfJump(state)
-    infJumpOn = state
-    infApi.set(state)
-    setStatus(state and "InfJump ON" or "InfJump OFF")
-    saveCfg()
-end
-
--- ============ TARGET FLING ============
-local function getNearestPlayer(maxDist)
-    local myHRP = getRoot()
-    if not myHRP then return nil end
-    local best, bestDist = nil, maxDist or 500
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character then
-            local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local d = (hrp.Position - myHRP.Position).Magnitude
-                if d < bestDist then bestDist = d best = p end
-            end
-        end
-    end
-    return best
-end
-
-local function getAimedPlayer()
-    local cam = workspace.CurrentCamera
-    if not cam then return nil end
-    local origin = cam.CFrame.Position
-    local dir = cam.CFrame.LookVector
-    local best, bestDot = nil, 0.96
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character then
-            local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local to = hrp.Position - origin
-                if to.Magnitude > 1 then
-                    local dot = dir:Dot(to.Unit)
-                    if dot > bestDot then bestDot = dot best = p end
-                end
-            end
-        end
-    end
-    return best
-end
-
-local function doTargetFling(targetPlayer)
-    if not targetPlayer then
-        setStatus("TFling: никого не нашёл")
-        return
-    end
-    if targetFlingOn then return end
-
-    local myHRP = getRoot()
-    local tChar = targetPlayer.Character
-    local tHRP = tChar and tChar:FindFirstChild("HumanoidRootPart")
-    if not (myHRP and tHRP) then return end
-
-    local returnPos = myHRP.CFrame
-    targetFlingPlayer = targetPlayer
-    targetFlingOn = true
-    tfApi.set(true)
-
-    local savedAnti = Anti.AntiFling
-    Anti.AntiFling = false
-    setStatus("FLING -> " .. targetPlayer.Name .. " • 3 сек")
-
-    task.spawn(function()
-        local endTime = tick() + 3
-        while tick() < endTime and targetFlingOn do
-            local myR = getRoot()
-            local tC = targetPlayer.Character
-            local tR = tC and tC:FindFirstChild("HumanoidRootPart")
-            if not (myR and tR) then break end
-
-            local offset = Vector3.new(math.random(-2, 2), 1, math.random(-2, 2))
-            myR.CFrame = tR.CFrame * CFrame.new(offset)
-            myR.AssemblyAngularVelocity = Vector3.new(FLING_SPIN, 0, 0)
-            myR.AssemblyLinearVelocity = Vector3.zero
-
-            local away = tR.Position - myR.Position
-            away = Vector3.new(away.X, 0, away.Z)
-            if away.Magnitude < 0.1 then away = Vector3.new(0, 0, 1) end
-            local dir = (away.Unit + Vector3.yAxis * 1.5).Unit
-            pcall(function() tR.AssemblyLinearVelocity = dir * TOUCH_BOOST end)
-            pcall(function() tR.AssemblyAngularVelocity = Vector3.new(1000, 2000, 1000) end)
-
-            RunService.Heartbeat:Wait()
-        end
-
-        local myR = getRoot()
-        if myR then
-            pcall(function()
-                myR.CFrame = returnPos
-                myR.AssemblyLinearVelocity = Vector3.zero
-                myR.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-
-        Anti.AntiFling = savedAnti
-        targetFlingOn = false
-        targetFlingPlayer = nil
-        tfApi.set(false)
-        setStatus("Target fling done")
-    end)
-end
-
--- ============ TORNADO ============
-local function isTornadoPartSafe(part)
-    if not part or not part.Parent or not part:IsA("BasePart") then return false end
-    if part.Anchored then return false end
-    local char = player.Character
-    if char and part:IsDescendantOf(char) then return false end
-    if part.Parent:FindFirstChildOfClass("Humanoid") then return false end
-    if part.Name:lower() == "handle" then return false end
-    return true
-end
-
-local function isPartGrounded(part)
-    local cache = tornadoGrounded[part]
-    local now = tick()
-    if cache and (now - cache.t) < 0.25 then return cache.v end
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    local excl = { part }
-    local char = player.Character
-    if char then table.insert(excl, char) end
-    params.FilterDescendantsInstances = excl
-    local result = workspace:Raycast(part.Position, Vector3.new(0, -(part.Size.Y / 2 + 0.6), 0), params)
-    local val = (result ~= nil)
-    tornadoGrounded[part] = { v = val, t = now }
-    return val
-end
-
-local function clearPartMovers(part)
-    for _, v in ipairs(part:GetDescendants()) do
-        if v:IsA("BodyAngularVelocity") or v:IsA("BodyForce") or v:IsA("BodyGyro") or
-           v:IsA("BodyPosition") or v:IsA("BodyThrust") or v:IsA("BodyVelocity") or
-           v:IsA("RocketPropulsion") or v:IsA("Attachment") or v:IsA("AlignPosition") or
-           v:IsA("Torque") then
-            pcall(function() v:Destroy() end)
-        end
-    end
-end
-
-local function destroyTornado()
-    for _, t in ipairs(tornadoParts) do
-        local p = t.part
-        if p and p.Parent then
-            pcall(function()
-                p.CanCollide = t.oldCanCollide
-                p.Anchored = t.oldAnchored
-                p.AssemblyLinearVelocity = Vector3.zero
-                p.AssemblyAngularVelocity = Vector3.zero
-                p.Color = t.oldColor
-            end)
-        end
-    end
-    tornadoParts = {}
-    tornadoOrigin = nil
-    table.clear(tornadoGrounded)
-end
-
-local function addTornadoPart(part)
-    if #tornadoParts >= tornadoMaxParts then return end
-    if not isTornadoPartSafe(part) then return end
-    for _, t in ipairs(tornadoParts) do
-        if t.part == part then return end
-    end
-
-    table.insert(tornadoParts, {
-        part = part,
-        angle = math.random() * math.pi * 2,
-        radius = tornadoRadius * (0.4 + math.random() * 0.6),
-        height = math.random() * tornadoHeight,
-        spin = tornadoSpin * (0.5 + math.random() * 0.5),
-        speed = tornadoSpeed * (0.7 + math.random() * 0.6),
-        oldCanCollide = part.CanCollide,
-        oldAnchored = part.Anchored,
-        oldColor = part.Color,
-    })
-    clearPartMovers(part)
-    part.CanCollide = false
-    part.Color = BLACK
-    part.Material = Enum.Material.SmoothPlastic
-end
-
-local function startTornado()
+local function startFly()
     local root = getRoot()
-    if not root then
-        setStatus("Tornado: нет персонажа")
-        return
-    end
-    tornadoOrigin = root.Position - Vector3.new(0, 2, 0)
-    for _, v in ipairs(workspace:GetDescendants()) do
-        if #tornadoParts >= tornadoMaxParts then break end
-        if v:IsA("BasePart") then addTornadoPart(v) end
-    end
-    setStatus("Tornado ON • " .. #tornadoParts .. " блоков")
+    local hum = getHumanoid()
+    if not root or not hum then return end
+    hum.PlatformStand = true
+    hum.AutoRotate = false
+
+    flyAtt = Instance.new("Attachment")
+    flyAtt.Parent = root
+
+    flyVel = Instance.new("LinearVelocity")
+    flyVel.Attachment0 = flyAtt
+    flyVel.MaxForce = 5e5
+    flyVel.VectorVelocity = Vector3.zero
+    flyVel.Parent = root
+
+    flyAlign = Instance.new("AlignOrientation")
+    flyAlign.Attachment0 = flyAtt
+    flyAlign.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    flyAlign.MaxTorque = 1e6
+    flyAlign.Responsiveness = 25
+    flyAlign.Parent = root
 end
 
-local function setTornado(state)
-    tornadoOn = state
-    tornadoApi.set(state)
-    if tornadoOn then
-        startTornado()
-    else
-        destroyTornado()
-        setStatus("Tornado OFF")
+RunService.RenderStepped:Connect(function(dt)
+    if Stealth.Active or not Config.Fly.Enabled then return end
+    if not flyVel or not flyVel.Parent then
+        startFly()
+        if not flyVel then return end
     end
-    saveCfg()
-end
-
-workspace.DescendantAdded:Connect(function(child)
-    if tornadoOn and child:IsA("BasePart") then addTornadoPart(child) end
-end)
-
-RunService.Heartbeat:Connect(function(dt)
-    if not tornadoOn then return end
     local root = getRoot()
     if not root then return end
 
-    tornadoOrigin = tornadoOrigin and tornadoOrigin:Lerp(root.Position - Vector3.new(0, 2, 0), math.min(1, dt * 6))
-        or (root.Position - Vector3.new(0, 2, 0))
+    local move = Vector3.zero
+    if UIS:IsKeyDown(Enum.KeyCode.W) then move += Camera.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then move -= Camera.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then move -= Camera.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then move += Camera.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0, 1, 0) end
+    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0, 1, 0) end
 
-    for _, t in ipairs(tornadoParts) do
-        local p = t.part
-        if p and p.Parent and not p.Anchored then
-            if not isPartGrounded(p) then
-                t.angle += math.rad(t.spin) * dt * 0.6
-                local r = t.radius + math.sin(tick() * 1.5 + t.angle) * 1.5
-                local h = t.height + math.sin(tick() * 2 + t.angle) * 1.2
-                local targetPos = tornadoOrigin + Vector3.new(
-                    math.cos(t.angle) * r, h, math.sin(t.angle) * r
-                )
-                local delta = targetPos - p.Position
-                p.AssemblyLinearVelocity = delta * (8 * t.speed)
-                p.AssemblyAngularVelocity = Vector3.new(t.spin * 0.01, t.spin * 0.02, t.spin * 0.01)
-            end
-        end
+    local targetVel = Vector3.zero
+    if move.Magnitude > 0 then targetVel = move.Unit * Config.Fly.Speed end
+
+    local t = (targetVel.Magnitude > currentFlyVelocity.Magnitude)
+        and Config.Fly.Acceleration or Config.Fly.Damping
+    local alpha = 1 - (1 - t) ^ (dt * 60)
+    currentFlyVelocity = currentFlyVelocity:Lerp(targetVel, alpha)
+    flyVel.VectorVelocity = currentFlyVelocity
+
+    local camLook = Camera.CFrame.LookVector
+    local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+    if flatLook.Magnitude > 0.001 then flatLook = flatLook.Unit else flatLook = Vector3.new(0, 0, -1) end
+    flyAlign.CFrame = CFrame.lookAt(root.Position, root.Position + flatLook)
+end)
+
+-- ============ NOCLIP ============
+RunService.Stepped:Connect(function()
+    if Stealth.Active or not Config.Noclip.Enabled then return end
+    local c = getChar()
+    if not c then return end
+    for _, part in ipairs(c:GetDescendants()) do
+        if part:IsA("BasePart") then part.CanCollide = false end
     end
 end)
 
--- ============ FEATURE SWITCHER ============
-local featureState = {
-    Fly = false, Noclip = false, Speed = false, InfJump = false,
-    TFling = false, Tornado = false, Aimbot = false,
-    SilentAim = false, TriggerBot = false,
-}
-local featureSetter = {}
+-- ============ AIMBOT (фикс настройки на лету) ============
+local aimState = { lockedTarget = nil, lockTime = 0, currentMult = 0 }
 
-local function toggleFeature(name)
-    local setter = featureSetter[name]
-    if setter then setter(not featureState[name]) end
+local function resetAimState()
+    aimState.lockedTarget = nil
+    aimState.lockTime = 0
+    aimState.currentMult = 0
 end
 
-featureSetter.Fly = function(s) setFlying(s) featureState.Fly = s end
-featureSetter.Noclip = function(s) setNoclip(s) featureState.Noclip = s end
-featureSetter.Speed = function(s) setSpeedHack(s) featureState.Speed = s end
-featureSetter.InfJump = function(s) setInfJump(s) featureState.InfJump = s end
-featureSetter.Tornado = function(s) setTornado(s) featureState.Tornado = s end
-featureSetter.Aimbot = function(s)
-    aimbotOn = s
-    featureState.Aimbot = s
-    aimApi.set(s)
-    setStatus(s and "Aimbot ON (U) • FOV " .. AIMBOT_FOV or "Aimbot OFF")
-    saveCfg()
-end
-featureSetter.SilentAim = function(s)
-    featureState.SilentAim = s
-    setSilentAim(s)
-end
-featureSetter.TriggerBot = function(s)
-    triggerBotOn = s
-    featureState.TriggerBot = s
-    triggerApi.set(s)
-    setStatus(s and "Trigger Bot ON (G)" or "Trigger Bot OFF")
-    saveCfg()
+local function isTargetValid(part, hum)
+    if not part or not part.Parent then return false end
+    if not part:IsDescendantOf(Workspace) then return false end
+    if not hum or hum.Health <= 0 then return false end
+    return true
 end
 
-flyApi.clicked(function() toggleFeature("Fly") end)
-noclipApi.clicked(function() toggleFeature("Noclip") end)
-hackApi.clicked(function() toggleFeature("Speed") end)
-infApi.clicked(function() toggleFeature("InfJump") end)
-tfApi.clicked(function() doTargetFling(getAimedPlayer() or getNearestPlayer()) end)
-tornadoApi.clicked(function() toggleFeature("Tornado") end)
-aimApi.clicked(function() toggleFeature("Aimbot") end)
-silentApi.clicked(function() toggleFeature("SilentAim") end)
-triggerApi.clicked(function() toggleFeature("TriggerBot") end)
-
-aimCircleApi.clicked(function()
-    SHOW_FOV_CIRCLE = not SHOW_FOV_CIRCLE
-    aimCircleApi.set(SHOW_FOV_CIRCLE)
-    setStatus(SHOW_FOV_CIRCLE and "Круг FOV ON" or "Круг FOV OFF")
-    saveCfg()
-end)
-
-aimNpcApi.clicked(function()
-    AIM_AT_NPC = not AIM_AT_NPC
-    aimNpcApi.set(AIM_AT_NPC)
-    setStatus(AIM_AT_NPC and "Аим на NPC ON" or "Аим на NPC OFF")
-    saveCfg()
-end)
-
-autoShootApi.clicked(function()
-    AUTO_SHOOT = not AUTO_SHOOT
-    autoShootApi.set(AUTO_SHOOT)
-    setStatus(AUTO_SHOOT and "Auto Shoot ON" or "Auto Shoot OFF")
-    saveCfg()
-end)
-
-autoLosApi.clicked(function()
-    AUTO_SHOOT_CHECK_LOS = not AUTO_SHOOT_CHECK_LOS
-    autoLosApi.set(AUTO_SHOOT_CHECK_LOS)
-    setStatus(AUTO_SHOOT_CHECK_LOS and "Проверка LOS ON" or "Проверка LOS OFF")
-    saveCfg()
-end)
-
-autoLosCamApi.clicked(function()
-    AUTO_SHOOT_LOS_FROM_CAMERA = not AUTO_SHOOT_LOS_FROM_CAMERA
-    autoLosCamApi.set(AUTO_SHOOT_LOS_FROM_CAMERA)
-    setStatus(AUTO_SHOOT_LOS_FROM_CAMERA and "LOS от камеры" or "LOS от персонажа")
-    saveCfg()
-end)
-
--- ============ KEYBINDS ============
-UserInputService.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.KeyCode == AIMBOT_KEY then toggleFeature("Aimbot") end
-    if input.KeyCode == SILENT_KEY then toggleFeature("SilentAim") end
-    if input.KeyCode == TRIGGER_KEY then toggleFeature("TriggerBot") end
-end)
-
--- ============ INPUT ROWS ============
-speedRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v > 0 then flySpeed = math.clamp(math.floor(v), 1, 500) end
-    box.Text = tostring(flySpeed)
-    setStatus("Fly speed = " .. flySpeed)
-    saveCfg()
-end)
-
-wsRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 1 then
-        SPEED_MULT = math.clamp(v, 1, 100)
-        if speedHackOn then
-            local _, h = getRoot()
-            if h then
-                if speedBaseWS then h.WalkSpeed = speedBaseWS * SPEED_MULT end
-                if speedBaseJP then h.JumpPower = speedBaseJP * JUMP_MULT end
-            end
-        end
-    end
-    box.Text = tostring(SPEED_MULT)
-    setStatus("Speed x" .. SPEED_MULT)
-    saveCfg()
-end)
-
-aimFovRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 20 then AIMBOT_FOV = math.clamp(math.floor(v), 20, 400) end
-    box.Text = tostring(AIMBOT_FOV)
-    saveCfg()
-end)
-
-aimSmoothRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 0.05 then AIMBOT_SMOOTH = math.clamp(v, 0.05, 1) end
-    box.Text = tostring(AIMBOT_SMOOTH)
-    saveCfg()
-end)
-
-aimDistRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 50 then AIMBOT_MAX_DIST = math.clamp(math.floor(v), 50, 2000) end
-    box.Text = tostring(AIMBOT_MAX_DIST)
-    saveCfg()
-end)
-
-silentFovRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 20 then SILENT_FOV = math.clamp(math.floor(v), 20, 400) end
-    box.Text = tostring(SILENT_FOV)
-    saveCfg()
-end)
-
-silentDistRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 50 then SILENT_MAX_DIST = math.clamp(math.floor(v), 50, 2000) end
-    box.Text = tostring(SILENT_MAX_DIST)
-    saveCfg()
-end)
-
-triggerDelayRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 0.01 then TRIGGER_DELAY = math.clamp(v, 0.01, 1) end
-    box.Text = tostring(TRIGGER_DELAY)
-    saveCfg()
-end)
-
-autoDelayRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 0.01 then AUTO_SHOOT_DELAY = math.clamp(v, 0.01, 1) end
-    box.Text = tostring(AUTO_SHOOT_DELAY)
-    saveCfg()
-end)
-
-trRadRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 5 then tornadoRadius = math.clamp(math.floor(v), 5, 80) end
-    box.Text = tostring(tornadoRadius)
-    if tornadoOn then destroyTornado() startTornado() end
-    saveCfg()
-end)
-
-trHeightRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 10 then tornadoHeight = math.clamp(math.floor(v), 10, 150) end
-    box.Text = tostring(tornadoHeight)
-    if tornadoOn then destroyTornado() startTornado() end
-    saveCfg()
-end)
-
-trSpeedRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v > 0 then tornadoSpeed = math.clamp(v, 0.2, 8) end
-    box.Text = tostring(tornadoSpeed)
-    saveCfg()
-end)
-
-trSpinRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 20 then tornadoSpin = math.clamp(math.floor(v), 20, 600) end
-    box.Text = tostring(tornadoSpin)
-    saveCfg()
-end)
-
-trCountRow.OnApply(function(text, box)
-    local v = tonumber(text)
-    if v and v >= 10 then tornadoMaxParts = math.clamp(math.floor(v), 10, 200) end
-    box.Text = tostring(tornadoMaxParts)
-    if tornadoOn then destroyTornado() startTornado() end
-    saveCfg()
-end)
-
--- ============ ESP ============
-local function createHighlight(plr)
-    if Anti.Highlights[plr] then return end
-    local char = plr.Character
-    if not char then return end
-    local hl = Instance.new("Highlight")
-    hl.FillColor = BLACK
-    hl.FillTransparency = 0.55
-    hl.OutlineColor = BLACK
-    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    hl.Adornee = char
-    hl.Parent = screenGui
-    Anti.Highlights[plr] = hl
-end
-
-local function removeHighlight(plr)
-    if Anti.Highlights[plr] then
-        Anti.Highlights[plr]:Destroy()
-        Anti.Highlights[plr] = nil
-    end
-end
-
-local function updateHighlights()
-    if not Anti.ESP then
-        for p, _ in pairs(Anti.Highlights) do removeHighlight(p) end
-        return
-    end
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character then
-            createHighlight(p)
-            if Anti.Highlights[p] then Anti.Highlights[p].Adornee = p.Character end
-        else
-            removeHighlight(p)
-        end
-    end
-    for p, _ in pairs(Anti.Highlights) do
-        if not p.Parent or not p.Character then removeHighlight(p) end
-    end
-end
-
--- ============ TRACERS ============
-local tracerContainer = Instance.new("Frame")
-tracerContainer.Size = UDim2.new(1, 0, 1, 0)
-tracerContainer.BackgroundTransparency = 1
-tracerContainer.Parent = screenGui
-
-local function createTracer(plr)
-    if Anti.TracerFrames[plr] then return Anti.TracerFrames[plr] end
-    local line = Instance.new("Frame")
-    line.BackgroundColor3 = BLACK
-    line.BorderSizePixel = 0
-    line.AnchorPoint = Vector2.new(0.5, 0.5)
-    line.BackgroundTransparency = 0.1
-    line.Parent = tracerContainer
-    Anti.TracerFrames[plr] = line
-    return line
-end
-
-local function removeTracer(plr)
-    if Anti.TracerFrames[plr] then
-        Anti.TracerFrames[plr]:Destroy()
-        Anti.TracerFrames[plr] = nil
-    end
-end
-
-local tracerTargets = {}
-
-local function updateTracers(dt)
-    if not Anti.Tracers then
-        for p, _ in pairs(Anti.TracerFrames) do removeTracer(p) end
-        tracerTargets = {}
-        return
-    end
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local vb = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y)
-
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= player and p.Character then
-            local targetPart = p.Character:FindFirstChild("HumanoidRootPart")
-                or p.Character:FindFirstChild("Head")
-            if targetPart then
-                local pos, onScreen = cam:WorldToViewportPoint(targetPart.Position)
-                local line = createTracer(p)
-                if onScreen then
-                    local targetFrom = vb
-                    local targetTo = Vector2.new(pos.X, pos.Y)
-                    if not tracerTargets[p] then
-                        tracerTargets[p] = { from = targetFrom, to = targetTo }
-                    else
-                        local lf = 1 - math.exp(-15 * dt)
-                        local t = tracerTargets[p]
-                        t.from = t.from:Lerp(targetFrom, lf)
-                        t.to = t.to:Lerp(targetTo, lf)
-                    end
-                    local t = tracerTargets[p]
-                    local mid = (t.from + t.to) / 2
-                    local diff = t.to - t.from
-                    local len = diff.Magnitude
-                    local ang = math.deg(math.atan2(diff.Y, diff.X))
-                    line.Size = UDim2.new(0, len, 0, 2)
-                    line.Position = UDim2.new(0, mid.X, 0, mid.Y)
-                    line.Rotation = ang
-                    line.Visible = true
-                else
-                    line.Visible = false
-                end
-            end
-        else
-            removeTracer(p)
-            tracerTargets[p] = nil
-        end
-    end
-    for p, _ in pairs(Anti.TracerFrames) do
-        if not p.Parent or not p.Character then
-            removeTracer(p)
-            tracerTargets[p] = nil
-        end
-    end
-end
-
--- ============ ANTI-FLING ============
-local function updateHistory(plr)
-    if plr == player then return end
-    local char = plr.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    if not Anti.VelHistory[plr] then Anti.VelHistory[plr] = {} end
-    table.insert(Anti.VelHistory[plr], { velocity = hrp.AssemblyLinearVelocity, time = tick() })
-    local cutoff = tick() - 0.5
-    local filtered = {}
-    for _, s in ipairs(Anti.VelHistory[plr]) do
-        if s.time > cutoff then table.insert(filtered, s) end
-    end
-    Anti.VelHistory[plr] = filtered
-end
-
-local function calculateScore(plr, myHRP)
-    local char = plr.Character
-    if not char then return 0 end
-    local oHRP = char:FindFirstChild("HumanoidRootPart")
-    if not oHRP then return 0 end
-    local dist = (oHRP.Position - myHRP.Position).Magnitude
-    if dist > Anti.DetectionRange then return 0 end
-    local score = math.max(0, Anti.DetectionRange - dist)
-    local mag = oHRP.AssemblyLinearVelocity.Magnitude
-    if mag > 100 then score += 50 end
-    if mag > 300 then score += 100 end
-    if mag > 800 then score += 150 end
-    return score
-end
-
-local function findAttacker(myHRP)
-    local best, bestScore = nil, 100
-    for _, other in ipairs(Players:GetPlayers()) do
-        if other ~= player and other.Character then
-            local s = calculateScore(other, myHRP)
-            Anti.Scores[other] = s
-            if s > bestScore then bestScore = s best = other end
-        end
+local function getTarget()
+    local mousePos = UIS:GetMouseLocation()
+    local best, bestDist = nil, Config.Aimbot.FOV
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LP or not plr.Character then continue end
+        local part = plr.Character:FindFirstChild(Config.Aimbot.Part)
+        local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+        if not isTargetValid(part, hum) then continue end
+        local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+        if not onScreen then continue end
+        local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+        if dist < bestDist then bestDist = dist best = part end
     end
     return best
 end
 
-local function teleportBack()
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp or not Anti.SafePos then return end
-    local safe = Anti.SafePos
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum then pcall(function() hum.PlatformStand = true end) end
-    pcall(function() char:PivotTo(CFrame.new(safe + Vector3.new(0, 3, 0))) end)
-    pcall(function()
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.AssemblyAngularVelocity = Vector3.zero
-        hrp.Anchored = true
-    end)
-    task.wait(0.25)
-    pcall(function() hrp.Anchored = false end)
-    if hum then
-        task.wait(0.1)
-        pcall(function() hum.PlatformStand = false end)
+-- Кэш тайминга подшагов (не блокируем кадр task.wait)
+local aimTiming = { nextStepAt = 0, stepIndex = 0, pending = nil }
+
+RunService.RenderStepped:Connect(function(dt)
+    if Stealth.Active or not Config.Aimbot.Enabled then
+        resetAimState()
+        return
     end
-    setStatus("ANTI-FLING: телепорт")
+
+    -- Валидация текущей цели (если удалена/мертва — сброс)
+    if aimState.lockedTarget then
+        local hum = aimState.lockedTarget.Parent and aimState.lockedTarget.Parent:FindFirstChildOfClass("Humanoid")
+        if not isTargetValid(aimState.lockedTarget, hum) then
+            resetAimState()
+        end
+    end
+
+    local target = getTarget()
+    if not target then
+        resetAimState()
+        return
+    end
+
+    if aimState.lockedTarget ~= target then
+        aimState.lockedTarget = target
+        aimState.lockTime = tick()
+        aimState.currentMult = 0
+    end
+
+    local screenPos = Camera:WorldToViewportPoint(target.Position)
+    local mousePos = UIS:GetMouseLocation()
+    local delta = Vector2.new(screenPos.X, screenPos.Y) - mousePos
+    local pixelDist = delta.Magnitude
+
+    -- Deadzone читается заново каждый кадр (не кэшируется)
+    if pixelDist < Config.Aimbot.Deadzone then
+        aimState.currentMult = aimState.currentMult * 0.8
+        return
+    end
+
+    local timeSinceLock = tick() - aimState.lockTime
+    local easeIn = math.clamp(timeSinceLock / 0.15, 0, 1)
+    local easeOut = math.clamp(pixelDist / 40, 0.15, 1)
+    local targetMult = easeIn * easeOut
+    aimState.currentMult = aimState.currentMult + (targetMult - aimState.currentMult) * math.clamp(dt * 12, 0, 1)
+
+    local totalStep = delta * Config.Aimbot.Smoothness * aimState.currentMult
+    local subSteps = math.max(1, Config.Aimbot.SubSteps)
+    local subStep = totalStep / subSteps
+
+    if mousemoverel then
+        for i = 1, subSteps do
+            safeCall(mousemoverel, subStep.X, subStep.Y)
+        end
+    end
+end)
+
+-- ============ ESP ============
+local highlights = {}
+
+RunService.RenderStepped:Connect(function()
+    if Stealth.Active then
+        for plr, h in pairs(highlights) do
+            if h and h.Parent then h:Destroy() end
+            highlights[plr] = nil
+        end
+        return
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LP then continue end
+        if Config.ESP.Enabled and plr.Character then
+            local h = highlights[plr]
+            if not h or not h.Parent then
+                h = Instance.new("Highlight")
+                h.Name = "ESP_Highlight"
+                h.Adornee = plr.Character
+                h.Parent = Camera
+                highlights[plr] = h
+            else
+                h.Adornee = plr.Character
+            end
+            h.FillColor = Config.ESP.FillColor
+            h.OutlineColor = Config.ESP.OutlineColor
+            h.FillTransparency = Config.ESP.FillTransparency
+            h.OutlineTransparency = 0
+        else
+            if highlights[plr] then highlights[plr]:Destroy() highlights[plr] = nil end
+        end
+    end
+end)
+
+-- ============ TRACERS (сверху, аспект-ратио) ============
+local tracers = {}
+
+RunService.RenderStepped:Connect(function()
+    if not Drawing then return end
+    if Stealth.Active or not Config.Tracers.Enabled then
+        for _, l in pairs(tracers) do if l then l.Visible = false end end
+        return
+    end
+    local vp = getViewport()
+    local thickness = aspectCompensate(Config.Tracers.Thickness)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LP or not plr.Character then continue end
+        local root = plr.Character:FindFirstChild("HumanoidRootPart")
+        if not root then continue end
+        if not tracers[plr] then
+            local line = Drawing.new("Line")
+            line.Color = Config.Tracers.Color
+            line.Transparency = 0.9
+            tracers[plr] = line
+        end
+        local line = tracers[plr]
+        local screenPos, onScreen = Camera:WorldToViewportPoint(root.Position)
+        if onScreen then
+            line.From = Vector2.new(vp.X / 2, 0)
+            line.To = Vector2.new(screenPos.X, screenPos.Y)
+            line.Thickness = thickness
+            line.Visible = true
+        else
+            line.Visible = false
+        end
+    end
+end)
+
+-- ============ FOV CIRCLE (аспект-ратио) ============
+local fovCircle
+if Drawing then
+    fovCircle = Drawing.new("Circle")
+    fovCircle.Thickness = 1
+    fovCircle.Color = Color3.fromRGB(255, 255, 255)
+    fovCircle.Transparency = 0.7
+    fovCircle.NumSides = 64
+    fovCircle.Radius = Config.Aimbot.FOV
+    fovCircle.Visible = false
 end
 
-antiApi.clicked(function()
-    Anti.AntiFling = not Anti.AntiFling
-    antiApi.set(Anti.AntiFling)
-    setStatus(Anti.AntiFling and "Anti-Fling ON" or "Anti-Fling OFF")
-    saveCfg()
-end)
-espApi.clicked(function()
-    Anti.ESP = not Anti.ESP
-    espApi.set(Anti.ESP)
-    saveCfg()
-end)
-trcApi.clicked(function()
-    Anti.Tracers = not Anti.Tracers
-    trcApi.set(Anti.Tracers)
-    saveCfg()
-end)
-
-antiApi.set(true)
-espApi.set(true)
-trcApi.set(true)
-
--- ============ MAIN LOOPS ============
-RunService.RenderStepped:Connect(function(dt)
-    pcall(function() updateTracers(dt) end)
-end)
-
-local lastHL, lastMA, lastFD = 0, 0, 0
-RunService.Heartbeat:Connect(function()
-    local now = tick()
-    if now - lastHL > 0.066 then
-        lastHL = now
-        pcall(updateHighlights)
+RunService.RenderStepped:Connect(function()
+    if not fovCircle then return end
+    if Stealth.Active or not (Config.Aimbot.ShowFOV and Config.Aimbot.Enabled) then
+        fovCircle.Visible = false
+        return
     end
-    if now - lastMA > 0.05 then
-        lastMA = now
-        local char = player.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            for _, o in ipairs(Players:GetPlayers()) do
-                if o ~= player and o.Character then
-                    local oHRP = o.Character:FindFirstChild("HumanoidRootPart")
-                    if oHRP and (oHRP.Position - hrp.Position).Magnitude < Anti.DetectionRange then
-                        updateHistory(o)
-                    end
-                end
+    fovCircle.Position = UIS:GetMouseLocation()
+    fovCircle.Radius = aspectCompensate(Config.Aimbot.FOV)
+    fovCircle.Visible = true
+end)
+
+-- ============ WALK FLING ============
+local function doFling(targetChar)
+    if not targetChar then return end
+    local hrp = targetChar:FindFirstChild("HumanoidRootPart")
+    local hum = targetChar:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+    local myRoot = getRoot()
+    if not myRoot then return end
+    local dir = (hrp.Position - myRoot.Position)
+    if dir.Magnitude < 0.1 then dir = Vector3.new(0, 1, 0) end
+    dir = dir.Unit
+    local bv = Instance.new("BodyVelocity")
+    bv.Velocity = dir * Config.Fling.Power + Vector3.new(0, 60, 0)
+    bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    bv.Parent = hrp
+    task.delay(0.15, function()
+        if bv and bv.Parent then bv:Destroy() end
+    end)
+end
+
+RunService.Heartbeat:Connect(function()
+    if Stealth.Active or not Config.Fling.Enabled then return end
+    local myRoot = getRoot()
+    if not myRoot then return end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LP or not plr.Character then continue end
+        local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then continue end
+        if (hrp.Position - myRoot.Position).Magnitude < 5 then
+            doFling(plr.Character)
+        end
+    end
+end)
+
+-- ============ MOVEMENT ============
+local function applyMovement()
+    local hum = getHumanoid()
+    if not hum then return end
+    if Config.Movement.Apply then
+        hum.WalkSpeed = Config.Movement.WalkSpeed
+        hum.JumpPower = Config.Movement.JumpPower
+    else
+        hum.WalkSpeed = 16
+        hum.JumpPower = 50
+    end
+end
+
+LP.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    applyMovement()
+end)
+
+-- ============ INFINITE JUMP ============
+UIS.JumpRequest:Connect(function()
+    if Stealth.Active or not Config.InfiniteJump.Enabled then return end
+    local hum = getHumanoid()
+    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+end)
+
+-- ============ STEALTH ============
+local function hideAllVisuals()
+    if menuBg then menuBg.Visible = false end
+    if menuBorder then menuBorder.Visible = false end
+    if menuTitle then menuTitle.Visible = false end
+    if menuSubTitle then menuSubTitle.Visible = false end
+    if menuShadow then menuShadow.Visible = false end
+    if menuShadowSoft then menuShadowSoft.Visible = false end
+    if menuAccent1 then menuAccent1.Visible = false end
+    if menuAccent2 then menuAccent2.Visible = false end
+    if menuCollapse then menuCollapse.Visible = false end
+    if hoverBg then hoverBg.Visible = false end
+    for _, row in pairs(menuRows) do
+        if row.label then row.label.Visible = false end
+        if row.value then row.value.Visible = false end
+        if row.sliderBg then row.sliderBg.Visible = false end
+        if row.sliderFill then row.sliderFill.Visible = false end
+        if row.sliderHandle then row.sliderHandle.Visible = false end
+    end
+    for _, sec in pairs(sectionLabels) do if sec then sec.Visible = false end end
+    if fovCircle then fovCircle.Visible = false end
+    for _, l in pairs(tracers) do if l then l.Visible = false end end
+    for plr, h in pairs(highlights) do
+        if h and h.Parent then h:Destroy() end
+        highlights[plr] = nil
+    end
+    if watermark then watermark.Visible = false end
+end
+
+local function saveState()
+    SavedState = {
+        Fly = Config.Fly.Enabled, Noclip = Config.Noclip.Enabled,
+        Aimbot = Config.Aimbot.Enabled, ESP = Config.ESP.Enabled,
+        Tracers = Config.Tracers.Enabled, InfiniteJump = Config.InfiniteJump.Enabled,
+        Fling = Config.Fling.Enabled, MovementApply = Config.Movement.Apply,
+        MenuVisible = Config.MenuVisible, WatermarkVisible = Config.WatermarkVisible,
+    }
+end
+
+local function restoreState()
+    if not SavedState then return end
+    Config.Fly.Enabled = SavedState.Fly
+    Config.Noclip.Enabled = SavedState.Noclip
+    Config.Aimbot.Enabled = SavedState.Aimbot
+    Config.ESP.Enabled = SavedState.ESP
+    Config.Tracers.Enabled = SavedState.Tracers
+    Config.InfiniteJump.Enabled = SavedState.InfiniteJump
+    Config.Fling.Enabled = SavedState.Fling
+    Config.Movement.Apply = SavedState.MovementApply
+    Config.MenuVisible = SavedState.MenuVisible
+    Config.WatermarkVisible = SavedState.WatermarkVisible
+    SavedState = nil
+end
+
+local function panicFull()
+    saveState()
+    Config.Fly.Enabled = false stopFly()
+    Config.Noclip.Enabled = false
+    Config.Aimbot.Enabled = false
+    Config.ESP.Enabled = false
+    Config.Tracers.Enabled = false
+    Config.InfiniteJump.Enabled = false
+    Config.Fling.Enabled = false
+    Config.Movement.Apply = false
+    local hum = getHumanoid()
+    if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 end
+    hideAllVisuals()
+    Stealth.Active = true
+    Stealth.ReturnPending = false
+    print("[Stealth] СКРЫТО. P дважды для возврата.")
+end
+
+local function stealthReturn()
+    if not Stealth.Active then return end
+    Stealth.Active = false
+    Stealth.ReturnPending = false
+    restoreState()
+    print("[Stealth] ВОЗВРАТ.")
+end
+
+local function handlePanicKey()
+    local now = tick()
+    if not Stealth.Active then
+        panicFull() Stealth.LastPanicTime = now return
+    end
+    if Stealth.ReturnPending and (now - Stealth.LastPanicTime) <= Stealth.ConfirmWindow then
+        stealthReturn()
+    else
+        Stealth.ReturnPending = true
+        Stealth.LastPanicTime = now
+        print("[Stealth] Нажми P ещё раз (" .. Stealth.ConfirmWindow .. "с)")
+    end
+end
+
+-- ============ AUTO-PANIC ============
+local function isModeratorName(name)
+    local lower = name:lower()
+    for _, kw in ipairs(Stealth.ModeratorKeywords) do
+        if lower:find(kw:lower(), 1, true) then return true end
+    end
+    return false
+end
+
+Players.PlayerAdded:Connect(function(plr)
+    if not Stealth.AutoPanicEnabled then return end
+    if isModeratorName(plr.Name) or isModeratorName(plr.DisplayName) then
+        print("[Auto-Panic] Модератор: " .. plr.Name)
+        if not Stealth.Active then panicFull() end
+    end
+end)
+
+for _, plr in ipairs(Players:GetPlayers()) do
+    if plr ~= LP and isModeratorName(plr.Name) then
+        print("[Auto-Panic] Модератор уже в игре: " .. plr.Name)
+        if not Stealth.Active then panicFull() end
+        break
+    end
+end
+
+-- ============ ХОТКЕИ ============
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.P then handlePanicKey() return end
+    if Stealth.Active then return end
+
+    if input.KeyCode == Config.Fly.Key then
+        Config.Fly.Enabled = not Config.Fly.Enabled
+        if not Config.Fly.Enabled then stopFly() end
+        print("[Fly]", Config.Fly.Enabled and "ON" or "OFF")
+    elseif input.KeyCode == Config.Noclip.Key then
+        Config.Noclip.Enabled = not Config.Noclip.Enabled
+        print("[Noclip]", Config.Noclip.Enabled and "ON" or "OFF")
+    elseif input.KeyCode == Config.Aimbot.Key then
+        Config.Aimbot.Enabled = not Config.Aimbot.Enabled
+        if not Config.Aimbot.Enabled then resetAimState() end
+        print("[Aimbot]", Config.Aimbot.Enabled and "ON" or "OFF")
+    elseif input.KeyCode == Config.InfiniteJump.Key then
+        Config.InfiniteJump.Enabled = not Config.InfiniteJump.Enabled
+        print("[InfiniteJump]", Config.InfiniteJump.Enabled and "ON" or "OFF")
+    elseif input.KeyCode == Config.Fling.Key then
+        Config.Fling.Enabled = not Config.Fling.Enabled
+        print("[Fling]", Config.Fling.Enabled and "ON" or "OFF")
+    elseif input.KeyCode == Enum.KeyCode.H then
+        Config.MenuVisible = not Config.MenuVisible
+    end
+end)
+
+-- ============ GUI "levchik" (переработана) ============
+local Menu = {
+    x = 20, y = 20,
+    width = 320,
+    titleH = 40,
+    sectionH = 22,
+    rowH = 28,
+    collapsed = false,
+    -- Секции
+    sections = {
+        { title = "Movement", startIdx = 1, endIdx = 4 },
+        { title = "Aimbot",   startIdx = 5, endIdx = 11 },
+        { title = "Visuals",  startIdx = 12, endIdx = 14 },
+        { title = "Fling",    startIdx = 15, endIdx = 17 },
+        { title = "Stealth",  startIdx = 18, endIdx = 19 },
+    },
+    items = {
+        -- Movement
+        { type = "toggle", label = "Fly (F)",        get = function() return Config.Fly.Enabled end,    toggle = function() Config.Fly.Enabled = not Config.Fly.Enabled end },
+        { type = "slider", label = "Fly Speed",      get = function() return Config.Fly.Speed end,      set = function(v) Config.Fly.Speed = v end,    min = 10,  max = 300, step = 5 },
+        { type = "slider", label = "Fly Accel",      get = function() return Config.Fly.Acceleration end, set = function(v) Config.Fly.Acceleration = v end, min = 0.02, max = 0.5, step = 0.01 },
+        { type = "toggle", label = "Noclip (V)",     get = function() return Config.Noclip.Enabled end, toggle = function() Config.Noclip.Enabled = not Config.Noclip.Enabled end },
+        -- Aimbot
+        { type = "toggle", label = "Aimbot (U)",     get = function() return Config.Aimbot.Enabled end, toggle = function() Config.Aimbot.Enabled = not Config.Aimbot.Enabled end },
+        { type = "slider", label = "Aim Smooth",     get = function() return Config.Aimbot.Smoothness end, set = function(v) Config.Aimbot.Smoothness = v end, min = 0.02, max = 0.5, step = 0.01 },
+        { type = "slider", label = "Aim FOV",        get = function() return Config.Aimbot.FOV end,     set = function(v) Config.Aimbot.FOV = v end,   min = 20, max = 400, step = 10 },
+        { type = "slider", label = "Aim Substeps",   get = function() return Config.Aimbot.SubSteps end, set = function(v) Config.Aimbot.SubSteps = math.floor(v) end, min = 1, max = 10, step = 1 },
+        { type = "slider", label = "Aim Deadzone",   get = function() return Config.Aimbot.Deadzone end, set = function(v) Config.Aimbot.Deadzone = v end, min = 0, max = 20, step = 1 },
+        { type = "toggle", label = "Aimbot FOV",     get = function() return Config.Aimbot.ShowFOV end, toggle = function() Config.Aimbot.ShowFOV = not Config.Aimbot.ShowFOV end },
+        { type = "toggle", label = "Infinite Jump",  get = function() return Config.InfiniteJump.Enabled end, toggle = function() Config.InfiniteJump.Enabled = not Config.InfiniteJump.Enabled end },
+        -- Visuals
+        { type = "toggle", label = "ESP",            get = function() return Config.ESP.Enabled end,    toggle = function() Config.ESP.Enabled = not Config.ESP.Enabled end },
+        { type = "toggle", label = "Tracers",        get = function() return Config.Tracers.Enabled end, toggle = function() Config.Tracers.Enabled = not Config.Tracers.Enabled end },
+        { type = "slider", label = "Tracer Width",   get = function() return Config.Tracers.Thickness end, set = function(v) Config.Tracers.Thickness = v end, min = 1, max = 6, step = 0.5 },
+        -- Fling
+        { type = "toggle", label = "Walk Fling (G)", get = function() return Config.Fling.Enabled end,   toggle = function() Config.Fling.Enabled = not Config.Fling.Enabled end },
+        { type = "slider", label = "Fling Power",    get = function() return Config.Fling.Power end,    set = function(v) Config.Fling.Power = v end,  min = 50, max = 1000, step = 25 },
+        { type = "toggle", label = "Fling Touch",    get = function() return Config.Fling.Enabled end,   toggle = function() Config.Fling.Enabled = not Config.Fling.Enabled end },
+        -- Stealth
+        { type = "toggle", label = "Auto-Panic Mod", get = function() return Stealth.AutoPanicEnabled end, toggle = function() Stealth.AutoPanicEnabled = not Stealth.AutoPanicEnabled end },
+        { type = "toggle", label = "Watermark",      get = function() return Config.WatermarkVisible end, toggle = function() Config.WatermarkVisible = not Config.WatermarkVisible end },
+    },
+    -- Сброс aimState при изменении любых настроек аимбота
+    aimKeys = { "Aim Smooth", "Aim FOV", "Aim Substeps", "Aim Deadzone", "Aimbot FOV", "Aimbot (U)" },
+}
+
+local menuBg, menuBorder, menuTitle, menuSubTitle
+local menuShadow, menuShadowSoft
+local menuAccent1, menuAccent2, menuAccent3
+local menuCollapse
+local hoverBg
+local menuRows = {}
+local sectionLabels = {}
+local draggingSlider = nil
+local hoverIndex = nil
+
+local function createMenu()
+    if not Drawing then return end
+
+    menuShadowSoft = Drawing.new("Square")
+    menuShadowSoft.Color = Color3.fromRGB(0, 0, 0)
+    menuShadowSoft.Filled = true
+    menuShadowSoft.Transparency = 0.35
+
+    menuShadow = Drawing.new("Square")
+    menuShadow.Color = Color3.fromRGB(0, 0, 0)
+    menuShadow.Filled = true
+    menuShadow.Transparency = 0.65
+
+    menuBg = Drawing.new("Square")
+    menuBg.Color = Color3.fromRGB(18, 18, 24)
+    menuBg.Filled = true
+    menuBg.Transparency = 0.94
+
+    menuAccent1 = Drawing.new("Square")
+    menuAccent1.Color = Color3.fromRGB(90, 60, 220)
+    menuAccent1.Filled = true
+    menuAccent1.Transparency = 1
+
+    menuAccent2 = Drawing.new("Square")
+    menuAccent2.Color = Color3.fromRGB(140, 90, 255)
+    menuAccent2.Filled = true
+    menuAccent2.Transparency = 1
+
+    menuAccent3 = Drawing.new("Square")
+    menuAccent3.Color = Color3.fromRGB(180, 130, 255)
+    menuAccent3.Filled = true
+    menuAccent3.Transparency = 1
+
+    menuBorder = Drawing.new("Square")
+    menuBorder.Color = Color3.fromRGB(70, 70, 95)
+    menuBorder.Filled = false
+    menuBorder.Thickness = 1
+
+    menuTitle = Drawing.new("Text")
+    menuTitle.Text = GUI_NAME
+    menuTitle.Color = Color3.fromRGB(255, 255, 255)
+    menuTitle.Size = 20
+    menuTitle.Center = false
+    menuTitle.Outline = true
+
+    menuSubTitle = Drawing.new("Text")
+    menuSubTitle.Text = AUTHOR
+    menuSubTitle.Color = Color3.fromRGB(150, 150, 170)
+    menuSubTitle.Size = 11
+    menuSubTitle.Center = false
+    menuSubTitle.Outline = true
+
+    menuCollapse = Drawing.new("Text")
+    menuCollapse.Text = "−"
+    menuCollapse.Color = Color3.fromRGB(200, 200, 220)
+    menuCollapse.Size = 18
+    menuCollapse.Center = false
+    menuCollapse.Outline = true
+
+    hoverBg = Drawing.new("Square")
+    hoverBg.Color = Color3.fromRGB(60, 55, 90)
+    hoverBg.Filled = true
+    hoverBg.Transparency = 0.55
+
+    for i, item in ipairs(Menu.items) do
+        local row = {}
+        row.label = Drawing.new("Text")
+        row.label.Size = 13
+        row.label.Color = Color3.fromRGB(220, 220, 230)
+        row.label.Center = false
+        row.label.Outline = true
+
+        row.value = Drawing.new("Text")
+        row.value.Size = 13
+        row.value.Color = Color3.fromRGB(0, 255, 150)
+        row.value.Center = false
+        row.value.Outline = true
+
+        if item.type == "slider" then
+            row.sliderBg = Drawing.new("Square")
+            row.sliderBg.Color = Color3.fromRGB(45, 45, 55)
+            row.sliderBg.Filled = true
+            row.sliderBg.Transparency = 0.9
+
+            row.sliderFill = Drawing.new("Square")
+            row.sliderFill.Color = Color3.fromRGB(120, 80, 255)
+            row.sliderFill.Filled = true
+            row.sliderFill.Transparency = 0.85
+
+            row.sliderHandle = Drawing.new("Square")
+            row.sliderHandle.Color = Color3.fromRGB(255, 255, 255)
+            row.sliderHandle.Filled = true
+            row.sliderHandle.Transparency = 1
+        end
+        menuRows[i] = row
+    end
+
+    for i, _ in ipairs(Menu.sections) do
+        local s = Drawing.new("Text")
+        s.Size = 11
+        s.Color = Color3.fromRGB(140, 140, 170)
+        s.Center = false
+        s.Outline = true
+        sectionLabels[i] = s
+    end
+end
+
+createMenu()
+
+local function getRowY(index)
+    -- Вычисляет Y строки с учётом секций
+    local y = Menu.y + Menu.titleH
+    for _, sec in ipairs(Menu.sections) do
+        y += Menu.sectionH
+        for i = sec.startIdx, sec.endIdx do
+            if i == index then return y end
+            y += Menu.rowH
+        end
+    end
+    return y
+end
+
+local function getMenuHeight()
+    if Menu.collapsed then return Menu.titleH end
+    local total = Menu.titleH
+    for _, sec in ipairs(Menu.sections) do
+        total += Menu.sectionH
+        total += (sec.endIdx - sec.startIdx + 1) * Menu.rowH
+    end
+    total += 10
+    return total
+end
+
+RunService.RenderStepped:Connect(function()
+    if not Drawing or not menuBg then return end
+    if Stealth.Active or not Config.MenuVisible then
+        hideAllVisuals()
+        return
+    end
+
+    local vp = getViewport()
+    local totalH = getMenuHeight()
+    local w = aspectCompensate(Menu.width)
+
+    -- Тени
+    menuShadowSoft.Position = Vector2.new(Menu.x + 2, Menu.y + 2)
+    menuShadowSoft.Size = Vector2.new(w, totalH)
+    menuShadowSoft.Visible = true
+
+    menuShadow.Position = Vector2.new(Menu.x + 4, Menu.y + 4)
+    menuShadow.Size = Vector2.new(w, totalH)
+    menuShadow.Visible = true
+
+    -- Фон
+    menuBg.Position = Vector2.new(Menu.x, Menu.y)
+    menuBg.Size = Vector2.new(w, totalH)
+    menuBg.Visible = true
+
+    -- Акцентная полоса (градиент из 3 слоёв)
+    menuAccent1.Position = Vector2.new(Menu.x, Menu.y)
+    menuAccent1.Size = Vector2.new(w, 3)
+    menuAccent1.Visible = true
+    menuAccent2.Position = Vector2.new(Menu.x, Menu.y)
+    menuAccent2.Size = Vector2.new(w * 0.7, 3)
+    menuAccent2.Visible = true
+    menuAccent3.Position = Vector2.new(Menu.x, Menu.y)
+    menuAccent3.Size = Vector2.new(w * 0.35, 3)
+    menuAccent3.Visible = true
+
+    -- Рамка
+    menuBorder.Position = Vector2.new(Menu.x, Menu.y)
+    menuBorder.Size = Vector2.new(w, totalH)
+    menuBorder.Visible = true
+
+    -- Заголовок
+    menuTitle.Position = Vector2.new(Menu.x + 12, Menu.y + 6)
+    menuTitle.Visible = true
+    menuSubTitle.Position = Vector2.new(Menu.x + 12, Menu.y + 26)
+    menuSubTitle.Visible = true
+
+    -- Кнопка сворачивания
+    menuCollapse.Position = Vector2.new(Menu.x + w - 24, Menu.y + 10)
+    menuCollapse.Text = Menu.collapsed and "+" or "−"
+    menuCollapse.Visible = true
+
+    if Menu.collapsed then
+        for i, row in ipairs(menuRows) do
+            row.label.Visible = false
+            row.value.Visible = false
+            if row.sliderBg then
+                row.sliderBg.Visible = false
+                row.sliderFill.Visible = false
+                row.sliderHandle.Visible = false
+            end
+        end
+        for i, sec in ipairs(sectionLabels) do sec.Visible = false end
+        hoverBg.Visible = false
+        return
+    end
+
+    -- Секции и строки
+    local y = Menu.y + Menu.titleH
+    for si, sec in ipairs(Menu.sections) do
+        -- Заголовок секции
+        sectionLabels[si].Position = Vector2.new(Menu.x + 12, y + 3)
+        sectionLabels[si].Text = "▸ " .. sec.title
+        sectionLabels[si].Visible = true
+        y += Menu.sectionH
+
+        for i = sec.startIdx, sec.endIdx do
+            local item = Menu.items[i]
+            local row = menuRows[i]
+
+            row.label.Position = Vector2.new(Menu.x + 14, y + 6)
+            row.label.Text = item.label
+            row.label.Visible = true
+
+            if item.type == "toggle" then
+                local val = item.get()
+                row.value.Position = Vector2.new(Menu.x + w - 44, y + 6)
+                row.value.Text = val and "[X]" or "[  ]"
+                row.value.Color = val and Color3.fromRGB(0, 255, 150) or Color3.fromRGB(120, 120, 130)
+                row.value.Visible = true
+            elseif item.type == "slider" then
+                local val = item.get()
+                local t = math.clamp((val - item.min) / (item.max - item.min), 0, 1)
+                local barX = Menu.x + 14
+                local barY = y + 22
+                local barW = w - 28
+                local barH = 4
+
+                row.sliderBg.Position = Vector2.new(barX, barY)
+                row.sliderBg.Size = Vector2.new(barW, barH)
+                row.sliderBg.Visible = true
+
+                row.sliderFill.Position = Vector2.new(barX, barY)
+                row.sliderFill.Size = Vector2.new(barW * t, barH)
+                row.sliderFill.Visible = true
+
+                row.sliderHandle.Position = Vector2.new(barX + barW * t - 3, barY - 3)
+                row.sliderHandle.Size = Vector2.new(6, 10)
+                row.sliderHandle.Visible = true
+
+                row.value.Position = Vector2.new(Menu.x + w - 80, y + 6)
+                local valStr = (item.step < 1) and string.format("%.2f", val) or tostring(math.floor(val))
+                row.value.Text = valStr
+                row.value.Color = Color3.fromRGB(0, 255, 150)
+                row.value.Visible = true
+            end
+
+            y += Menu.rowH
+        end
+    end
+
+    -- Hover-подсветка
+    local mouse = UIS:GetMouseLocation()
+    hoverBg.Visible = false
+    if mouse.X >= Menu.x and mouse.X <= Menu.x + w and mouse.Y >= Menu.y + Menu.titleH and mouse.Y <= Menu.y + totalH then
+        for i, item in ipairs(Menu.items) do
+            local ry = getRowY(i)
+            if mouse.Y >= ry and mouse.Y <= ry + Menu.rowH then
+                hoverBg.Position = Vector2.new(Menu.x + 4, ry)
+                hoverBg.Size = Vector2.new(w - 8, Menu.rowH)
+                hoverBg.Visible = true
+                break
             end
         end
     end
-    if not Anti.AntiFling then return end
-    if flying or targetFlingOn then return end
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp or not isAlive(char) then return end
-
-    local speed = hrp.AssemblyLinearVelocity.Magnitude
-    if speed < 40 and not hrp.Anchored then Anti.SafePos = hrp.Position end
-
-    if speed > Anti.MaxVelocity then
-        if now - lastFD < 0.3 then return end
-        lastFD = now
-        local attacker = findAttacker(hrp)
-        if attacker then
-            Anti.FlingerMark[attacker] = tick()
-            Anti.LastAttacker = attacker
-        end
-        teleportBack()
-    end
 end)
 
--- ============ TOP INFO BAR ============
-do
-    local infoBar = Instance.new("Frame")
-    infoBar.AnchorPoint = Vector2.new(0.5, 0)
-    infoBar.Position = UDim2.new(0.5, 0, 0, 5)
-    infoBar.Size = UDim2.fromOffset(0, 26)
-    infoBar.AutomaticSize = Enum.AutomaticSize.X
-    local infoCap = Instance.new("UISizeConstraint")
-    infoCap.MaxSize = Vector2.new(640, 26)
-    infoCap.Parent = infoBar
-    infoBar.ClipsDescendants = true
-    infoBar.BackgroundColor3 = THEME.bg
-    infoBar.BackgroundTransparency = 0.2
-    infoBar.BorderSizePixel = 0
-    infoBar.Active = true
-    infoBar.ZIndex = 50
-    infoBar.Parent = screenGui
-    corner(infoBar, 8)
-
-    local infoList = Instance.new("UIListLayout")
-    infoList.FillDirection = Enum.FillDirection.Horizontal
-    infoList.SortOrder = Enum.SortOrder.LayoutOrder
-    infoList.HorizontalAlignment = Enum.HorizontalAlignment.Left
-    infoList.VerticalAlignment = Enum.VerticalAlignment.Center
-    infoList.Padding = UDim.new(0, 7)
-    infoList.Parent = infoBar
-
-    local infoPad = Instance.new("UIPadding")
-    infoPad.PaddingLeft = UDim.new(0, 10)
-    infoPad.PaddingRight = UDim.new(0, 10)
-    infoPad.Parent = infoBar
-
-    local function makePart(order, color)
-        local lbl = Instance.new("TextLabel")
-        lbl.LayoutOrder = order
-        lbl.Size = UDim2.new(0, 0, 1, 0)
-        lbl.AutomaticSize = Enum.AutomaticSize.X
-        lbl.BackgroundTransparency = 1
-        lbl.Font = Enum.Font.GothamBold
-        lbl.TextSize = 12
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.TextYAlignment = Enum.TextYAlignment.Center
-        lbl.TextColor3 = color
-        lbl.ZIndex = 50
-        lbl.Parent = infoBar
-        return lbl
-    end
-
-    local DIM = Color3.fromRGB(140, 125, 170)
-    local GREEN = Color3.fromRGB(74, 222, 128)
-    local AMBER = Color3.fromRGB(250, 204, 21)
-    local RED = Color3.fromRGB(248, 113, 113)
-
-    local pingLbl = makePart(1, DIM)
-    local sepLbl = makePart(2, DIM); sepLbl.Text = "•"
-    local fpsLbl = makePart(3, DIM)
-
-    local avatarFrame = Instance.new("Frame")
-    avatarFrame.LayoutOrder = 4
-    avatarFrame.Size = UDim2.fromOffset(20, 20)
-    avatarFrame.BackgroundColor3 = THEME.header
-    avatarFrame.BorderSizePixel = 0
-    avatarFrame.ZIndex = 51
-    avatarFrame.Parent = infoBar
-    corner(avatarFrame, 6)
-
-    local avatar = Instance.new("ImageLabel")
-    avatar.Size = UDim2.new(1, -2, 1, -2)
-    avatar.Position = UDim2.fromOffset(1, 1)
-    avatar.BackgroundTransparency = 1
-    avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=48&h=48"
-    avatar.ZIndex = 51
-    avatar.Parent = avatarFrame
-    corner(avatar, 5)
-
-    local nameLbl = makePart(5, THEME.text)
-
-    local infoStroke = Instance.new("UIStroke")
-    infoStroke.Color = Color3.fromRGB(0, 0, 0)
-    infoStroke.Thickness = 2
-    infoStroke.Transparency = 0
-    infoStroke.Parent = infoBar
-
-    local fpsFrames, fpsTime, fpsValue = 0, 0, 0
-
-    RunService.RenderStepped:Connect(function(dt)
-        fpsFrames += 1
-        fpsTime += dt
-        if fpsTime < 0.5 then return end
-        fpsValue = math.floor(fpsFrames / fpsTime + 0.5)
-        fpsFrames, fpsTime = 0, 0
-
-        local pingText, pingCol = "--", DIM
-        local ok, ping = pcall(function() return player:GetNetworkPing() end)
-        if ok and type(ping) == "number" then
-            local ms = math.floor(ping * 1000 + 0.5)
-            pingText = ms .. "ms"
-            pingCol = ms < 80 and GREEN or (ms < 160 and AMBER or RED)
-        end
-        local fpsCol = fpsValue >= 50 and GREEN or (fpsValue >= 30 and AMBER or RED)
-        pingLbl.Text = "Ping " .. pingText
-        pingLbl.TextColor3 = pingCol
-        fpsLbl.Text = "FPS " .. fpsValue
-        fpsLbl.TextColor3 = fpsCol
-        nameLbl.Text = player.DisplayName
-    end)
-
-    infoBar.InputBegan:Connect(function(input, gp)
-        if gp then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            toggleHub()
-        end
-    end)
+-- Клики
+local function pointInRect(p, x, y, w, h)
+    return p.X >= x and p.X <= x + w and p.Y >= y and p.Y <= y + h
 end
 
--- ============ RESPAWN ============
-player.CharacterAdded:Connect(function(char)
-    cleanupPhysics()
-    unbindFlyControls()
-    restoreFlyAnim()
-    flying, noclipOn, speedHackOn, infJumpOn, targetFlingOn = false, false, false, false, false
-    featureState.Fly, featureState.Noclip, featureState.Speed, featureState.InfJump, featureState.TFling = false, false, false, false, false
-    flyApi.set(false)
-    noclipApi.set(false)
-    hackApi.set(false)
-    infApi.set(false)
-    tfApi.set(false)
-    if tornadoOn then
-        task.wait(0.5)
-        destroyTornado()
-        startTornado()
-    end
-    setStatus("Респавн • защита активна")
-    task.wait(1)
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if hrp then Anti.SafePos = hrp.Position end
-end)
-
-Players.PlayerRemoving:Connect(function(plr)
-    removeHighlight(plr)
-    removeTracer(plr)
-    Anti.FlingerMark[plr] = nil
-    Anti.Scores[plr] = nil
-    Anti.VelHistory[plr] = nil
-    tracerTargets[plr] = nil
-    if Anti.LastAttacker == plr then Anti.LastAttacker = nil end
-end)
-
--- ============ APPLY SAVED ============
-do
-    speedRow.box.Text = tostring(flySpeed)
-    wsRow.box.Text = tostring(SPEED_MULT)
-    aimFovRow.box.Text = tostring(AIMBOT_FOV)
-    aimSmoothRow.box.Text = tostring(AIMBOT_SMOOTH)
-    aimDistRow.box.Text = tostring(AIMBOT_MAX_DIST)
-    silentFovRow.box.Text = tostring(SILENT_FOV)
-    silentDistRow.box.Text = tostring(SILENT_MAX_DIST)
-    triggerDelayRow.box.Text = tostring(TRIGGER_DELAY)
-    autoDelayRow.box.Text = tostring(AUTO_SHOOT_DELAY)
-    trRadRow.box.Text = tostring(tornadoRadius)
-    trHeightRow.box.Text = tostring(tornadoHeight)
-    trSpeedRow.box.Text = tostring(tornadoSpeed)
-    trSpinRow.box.Text = tostring(tornadoSpin)
-    trCountRow.box.Text = tostring(tornadoMaxParts)
-    refreshIgnoreBox()
-    aimCircleApi.set(SHOW_FOV_CIRCLE)
-    aimNpcApi.set(AIM_AT_NPC)
-    autoShootApi.set(AUTO_SHOOT)
-    autoLosApi.set(AUTO_SHOOT_CHECK_LOS)
-    autoLosCamApi.set(AUTO_SHOOT_LOS_FROM_CAMERA)
-    autoAimBtnPicker.set(AUTO_SHOOT_AIM_BUTTON)
-    autoFireBtnPicker.set(AUTO_SHOOT_FIRE_BUTTON)
-
-    if type(savedStates) == "table" then
-        if savedStates.Anti == false then Anti.AntiFling = false antiApi.set(false) end
-        if savedStates.ESP == false then Anti.ESP = false espApi.set(false) end
-        if savedStates.Tracers == false then Anti.Tracers = false trcApi.set(false) end
-        task.delay(2, function()
-            pcall(function()
-                if savedStates.InfJump then setInfJump(true) end
-                if savedStates.Noclip then setNoclip(true) end
-                if savedStates.Speed then setSpeedHack(true) end
-                if savedStates.Tornado then setTornado(true) end
-                if savedStates.Aimbot then toggleFeature("Aimbot") end
-                if savedStates.SilentAim then toggleFeature("SilentAim") end
-                if savedStates.TriggerBot then toggleFeature("TriggerBot") end
-            end)
-        end)
-    end
-    setStatus("Настройки загружены")
+local function updateSliderFromMouse(item, mouse)
+    local w = aspectCompensate(Menu.width)
+    local barX = Menu.x + 14
+    local barW = w - 28
+    local t = math.clamp((mouse.X - barX) / barW, 0, 1)
+    local val = item.min + (item.max - item.min) * t
+    val = math.floor((val + item.step / 2) / item.step) * item.step
+    val = math.clamp(val, item.min, item.max)
+    item.set(val)
 end
 
-print("[AGONY v16] + Аим на NPC | Y — Silent | G — Trigger | U — Aimbot | T — Tornado | конфиг: " .. CFG_FILE)
+local function isAimSetting(label)
+    for _, k in ipairs(Menu.aimKeys) do
+        if k == label then return true end
+    end
+    return false
+end
+
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if Stealth.Active then return end
+    if not Config.MenuVisible then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+
+    local mouse = UIS:GetMouseLocation()
+    local w = aspectCompensate(Menu.width)
+    local totalH = getMenuHeight()
+
+    -- Кнопка сворачивания
+    if pointInRect(mouse, Menu.x + w - 28, Menu.y + 6, 24, 24) then
+        Menu.collapsed = not Menu.collapsed
+        return
+    end
+
+    if Menu.collapsed then return end
+
+    -- Клик по строкам
+    for i, item in ipairs(Menu.items) do
+        local y = getRowY(i)
+        if pointInRect(mouse, Menu.x, y, w, Menu.rowH) then
+            if item.type == "toggle" then
+                item.toggle()
+                if isAimSetting(item.label) then resetAimState() end
+                print("[Menu]", item.label, "toggled")
+            elseif item.type == "slider" then
+                updateSliderFromMouse(item, mouse)
+                draggingSlider = item
+                if isAimSetting(item.label) then resetAimState() end
+            end
+            return
+        end
+    end
+end)
+
+UIS.InputChanged:Connect(function(input, processed)
+    if processed then return end
+    if Stealth.Active then return end
+    if not draggingSlider then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+    updateSliderFromMouse(draggingSlider, UIS:GetMouseLocation())
+    if isAimSetting(draggingSlider.label) then resetAimState() end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingSlider = nil
+    end
+end)
+
+-- ============ WATERMARK ============
+local watermark
+if Drawing then
+    watermark = Drawing.new("Text")
+    watermark.Text = AUTHOR .. " | P=Panic P+P=Return"
+    watermark.Size = 14
+    watermark.Color = Color3.fromRGB(255, 255, 255)
+    watermark.Outline = true
+    watermark.Position = Vector2.new(10, 10)
+    watermark.Visible = true
+end
+
+RunService.RenderStepped:Connect(function()
+    if not watermark then return end
+    if Stealth.Active or not Config.WatermarkVisible then
+        watermark.Visible = false
+        return
+    end
+    local vp = getViewport()
+    watermark.Position = Vector2.new(10 * aspectCompensate(1), vp.Y - 30 * aspectCompensate(1))
+    watermark.Visible = true
+end)
+
+print("[" .. AUTHOR .. "] Script v7 loaded. GUI: " .. GUI_NAME)
