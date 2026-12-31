@@ -41,7 +41,6 @@ local ESP_COLORS = {
 }
 
 local function main()
-    local function getChar() return LP.Character end
     local function getRoot()
         local c = LP.Character
         return c and c:FindFirstChild("HumanoidRootPart")
@@ -58,13 +57,19 @@ local function main()
     end
 
     local function showSplash()
-        pcall(function()
-            local parent = LP:FindFirstChild("PlayerGui") or LP:WaitForChild("PlayerGui", 2)
+        task.spawn(function()
+            local parent = nil
+            for _ = 1, 50 do
+                parent = LP:FindFirstChild("PlayerGui")
+                if parent then break end
+                task.wait(0.1)
+            end
             if not parent then return end
             local gui = Instance.new("ScreenGui")
             gui.Name = "dozaSplash"
             gui.IgnoreGuiInset = true
             gui.DisplayOrder = 999999
+            gui.ResetOnSpawn = false
             gui.Parent = parent
             local frame = Instance.new("Frame")
             frame.Size = UDim2.new(0, 260, 0, 300)
@@ -74,14 +79,14 @@ local function main()
             frame.BackgroundTransparency = 0.1
             frame.BorderSizePixel = 0
             frame.Parent = gui
-            local c = Instance.new("UICorner")
-            c.CornerRadius = UDim.new(0, 16)
-            c.Parent = frame
-            local s = Instance.new("UIStroke")
-            s.Color = Color3.fromRGB(0, 255, 200)
-            s.Thickness = 1.5
-            s.Transparency = 0.2
-            s.Parent = frame
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 16)
+            corner.Parent = frame
+            local stroke = Instance.new("UIStroke")
+            stroke.Color = Color3.fromRGB(0, 255, 200)
+            stroke.Thickness = 1.5
+            stroke.Transparency = 0.2
+            stroke.Parent = frame
             local img = Instance.new("ImageLabel")
             img.Size = UDim2.new(1, -24, 1, -60)
             img.Position = UDim2.new(0, 12, 0, 12)
@@ -557,9 +562,6 @@ local function main()
         end
     end)
 
-    local ui = {}
-    for i = 1, #Cfg do end
-
     local Menu = {
         x = 20, y = 20, width = 230, titleH = 32, sectionH = 20, rowH = 22,
         collapsed = false, scroll = 0,
@@ -625,6 +627,7 @@ local function main()
     local secLabels = {}
     local bg, border, title, subtitle, shadow, shadowSoft, acc1, acc2, acc3, collapse, hover
     local watermark, fpsText, pingText, plText
+    local scrollBarTrack, scrollBarThumb
 
     local function createUI()
         shadowSoft = Drawing.new("Square")
@@ -674,6 +677,16 @@ local function main()
         hover.Color = Color3.fromRGB(30, 70, 90)
         hover.Filled = true
         hover.Transparency = 0.55
+        scrollBarTrack = Drawing.new("Square")
+        scrollBarTrack.Color = Color3.fromRGB(30, 45, 55)
+        scrollBarTrack.Filled = true
+        scrollBarTrack.Transparency = 0.9
+        scrollBarTrack.Visible = false
+        scrollBarThumb = Drawing.new("Square")
+        scrollBarThumb.Color = Color3.fromRGB(0, 200, 255)
+        scrollBarThumb.Filled = true
+        scrollBarThumb.Transparency = 0.85
+        scrollBarThumb.Visible = false
         for i, item in ipairs(Menu.items) do
             local r = {}
             r.label = Drawing.new("Text")
@@ -742,7 +755,7 @@ local function main()
     end
 
     local function hideAll()
-        local objs = {shadow, shadowSoft, bg, acc1, acc2, acc3, border, title, subtitle, collapse, hover, watermark, fpsText, pingText, plText, fovCircle}
+        local objs = {shadow, shadowSoft, bg, acc1, acc2, acc3, border, title, subtitle, collapse, hover, watermark, fpsText, pingText, plText, fovCircle, scrollBarTrack, scrollBarThumb}
         for _, o in ipairs(objs) do if o then o.Visible = false end end
         for _, r in pairs(rows) do
             if r.label then r.label.Visible = false end
@@ -934,6 +947,8 @@ local function main()
                 end
                 for _, s in pairs(secLabels) do s.Visible = false end
                 hover.Visible = false
+                scrollBarTrack.Visible = false
+                scrollBarThumb.Visible = false
                 return
             end
             local y = Menu.y + Menu.titleH + Menu.scroll
@@ -996,12 +1011,31 @@ local function main()
                     y += Menu.rowH
                 end
             end
+            local cH = contentH()
+            if cH > vh then
+                local trackX = Menu.x + w - 5
+                local trackY = Menu.y + Menu.titleH
+                local trackH = vh - Menu.titleH - 2
+                scrollBarTrack.Position = Vector2.new(trackX, trackY)
+                scrollBarTrack.Size = Vector2.new(3, trackH)
+                scrollBarTrack.Visible = true
+                local maxS = cH - vh
+                local tScroll = math.clamp(-Menu.scroll / maxS, 0, 1)
+                local thumbH = math.max(12, trackH * (vh / cH))
+                local thumbY = trackY + (trackH - thumbH) * tScroll
+                scrollBarThumb.Position = Vector2.new(trackX - 1, thumbY)
+                scrollBarThumb.Size = Vector2.new(5, thumbH)
+                scrollBarThumb.Visible = true
+            else
+                scrollBarTrack.Visible = false
+                scrollBarThumb.Visible = false
+            end
             local mouse = UIS:GetMouseLocation()
             hover.Visible = false
             if mouse.X >= Menu.x and mouse.X <= Menu.x + w and mouse.Y >= Menu.y + Menu.titleH and mouse.Y <= Menu.y + vh then
                 for i, _ in ipairs(Menu.items) do
                     local ry = rowY(i)
-                    if mouse.Y >= ry and mouse.Y <= ry + Menu.rowH then
+                    if ry + Menu.rowH > topClip and ry < botClip and mouse.Y >= ry and mouse.Y <= ry + Menu.rowH then
                         hover.Position = Vector2.new(Menu.x + 4, ry)
                         hover.Size = Vector2.new(w - 8, Menu.rowH)
                         hover.Visible = true
@@ -1034,6 +1068,10 @@ local function main()
     end
 
     local dragging = nil
+    local scrollDrag = nil
+    local scrollTouch = nil
+    local scrollTouchY = 0
+    local scrollStart = 0
 
     if HAS_DRAWING then
         UIS.InputBegan:Connect(function(input, processed)
@@ -1043,7 +1081,9 @@ local function main()
                 local w = aspect(Menu.width)
                 local vh = visibleH()
                 if inRect(m, Menu.x, Menu.y, w, vh) then
-                    Menu.scroll = Menu.scroll + input.Position.Z * 30
+                    local delta = (input.Position and input.Position.Z) or 0
+                    if delta == 0 then delta = 1 end
+                    Menu.scroll = Menu.scroll + delta * 30
                     clampScroll()
                 end
                 return
@@ -1058,9 +1098,20 @@ local function main()
             end
             if Menu.collapsed then return end
             if m.Y < Menu.y + Menu.titleH or m.Y > Menu.y + vh then return end
+            if contentH() > vh and inRect(m, Menu.x + w - 10, Menu.y + Menu.titleH, 10, vh - Menu.titleH) then
+                scrollDrag = true
+                return
+            end
+            if inRect(m, Menu.x, Menu.y + Menu.titleH, w - 10, vh - Menu.titleH) then
+                scrollTouch = true
+                scrollTouchY = m.Y
+                scrollStart = Menu.scroll
+            end
+            local topClip = Menu.y + Menu.titleH
+            local botClip = Menu.y + vh
             for i, item in ipairs(Menu.items) do
                 local y = rowY(i)
-                if inRect(m, Menu.x, y, w, Menu.rowH) then
+                if y + Menu.rowH > topClip and y < botClip and inRect(m, Menu.x, y, w, Menu.rowH) then
                     if item.type == "toggle" then
                         item.toggle()
                         if isAimLabel(item.label) then resetAim() end
@@ -1071,14 +1122,32 @@ local function main()
                     elseif item.type == "cycle" then
                         item.cycle()
                     end
+                    scrollTouch = nil
                     return
                 end
             end
         end)
 
         UIS.InputChanged:Connect(function(input, processed)
-            if processed or Stealth.Active or not dragging then return end
+            if processed or Stealth.Active then return end
             if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+            if scrollDrag then
+                local m = UIS:GetMouseLocation()
+                local trackY = Menu.y + Menu.titleH
+                local trackH = visibleH() - Menu.titleH - 2
+                local t = math.clamp((m.Y - trackY) / trackH, 0, 1)
+                local maxS = math.max(0, contentH() - visibleH())
+                Menu.scroll = -t * maxS
+                clampScroll()
+                return
+            end
+            if scrollTouch then
+                local m = UIS:GetMouseLocation()
+                Menu.scroll = scrollStart + (m.Y - scrollTouchY)
+                clampScroll()
+                return
+            end
+            if not dragging then return end
             updateSlider(dragging, UIS:GetMouseLocation())
             if isAimLabel(dragging.label) then resetAim() end
         end)
@@ -1086,6 +1155,8 @@ local function main()
         UIS.InputEnded:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 then
                 dragging = nil
+                scrollDrag = nil
+                scrollTouch = nil
             end
         end)
     end
