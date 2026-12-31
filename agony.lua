@@ -419,10 +419,12 @@ local function main()
             if Cfg.Tracers.Style == "Top" then fx, fy = vp.X / 2, 0
             elseif Cfg.Tracers.Style == "Bottom" then fx, fy = vp.X / 2, vp.Y
             else fx, fy = vp.X / 2, vp.Y / 2 end
+            local alive = {}
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr == LP or not plr.Character then continue end
                 local root = plr.Character:FindFirstChild("HumanoidRootPart")
                 if not root then continue end
+                alive[plr] = true
                 if not tracers[plr] then
                     local line = Drawing.new("Line")
                     line.Color = Cfg.Tracers.Color
@@ -438,6 +440,12 @@ local function main()
                     line.Visible = true
                 else
                     line.Visible = false
+                end
+            end
+            for plr, line in pairs(tracers) do
+                if not alive[plr] then
+                    if line then line.Visible = false end
+                    tracers[plr] = nil
                 end
             end
         end)
@@ -563,7 +571,7 @@ local function main()
     end)
 
     local Menu = {
-        x = 20, y = 20, width = 230, titleH = 32, sectionH = 20, rowH = 22,
+        x = 20, y = 20, width = 320, titleH = 40, sectionH = 22, rowH = 26,
         collapsed = false, scroll = 0,
         sections = {
             { title = "Movement", startIdx = 1, endIdx = 4 },
@@ -661,17 +669,17 @@ local function main()
         title = Drawing.new("Text")
         title.Text = GUI_NAME
         title.Color = Color3.fromRGB(180, 255, 240)
-        title.Size = 16
+        title.Size = 20
         title.Outline = true
         subtitle = Drawing.new("Text")
         subtitle.Text = AUTHOR
         subtitle.Color = Color3.fromRGB(100, 150, 160)
-        subtitle.Size = 10
+        subtitle.Size = 12
         subtitle.Outline = true
         collapse = Drawing.new("Text")
         collapse.Text = "−"
         collapse.Color = Color3.fromRGB(180, 255, 240)
-        collapse.Size = 14
+        collapse.Size = 18
         collapse.Outline = true
         hover = Drawing.new("Square")
         hover.Color = Color3.fromRGB(30, 70, 90)
@@ -690,11 +698,11 @@ local function main()
         for i, item in ipairs(Menu.items) do
             local r = {}
             r.label = Drawing.new("Text")
-            r.label.Size = 11
+            r.label.Size = 14
             r.label.Color = Color3.fromRGB(200, 230, 240)
             r.label.Outline = true
             r.value = Drawing.new("Text")
-            r.value.Size = 11
+            r.value.Size = 14
             r.value.Color = Color3.fromRGB(0, 255, 200)
             r.value.Outline = true
             if item.type == "slider" then
@@ -715,7 +723,7 @@ local function main()
         end
         for i, _ in ipairs(Menu.sections) do
             local s = Drawing.new("Text")
-            s.Size = 10
+            s.Size = 12
             s.Color = Color3.fromRGB(100, 170, 190)
             s.Outline = true
             secLabels[i] = s
@@ -930,11 +938,11 @@ local function main()
             border.Position = Vector2.new(Menu.x, Menu.y)
             border.Size = Vector2.new(w, vh)
             border.Visible = true
-            title.Position = Vector2.new(Menu.x + 10, Menu.y + 5)
+            title.Position = Vector2.new(Menu.x + 12, Menu.y + 6)
             title.Visible = true
-            subtitle.Position = Vector2.new(Menu.x + 10, Menu.y + 21)
+            subtitle.Position = Vector2.new(Menu.x + 12, Menu.y + 26)
             subtitle.Visible = true
-            collapse.Position = Vector2.new(Menu.x + w - 20, Menu.y + 8)
+            collapse.Position = Vector2.new(Menu.x + w - 24, Menu.y + 10)
             collapse.Text = Menu.collapsed and "+" or "−"
             collapse.Visible = true
             if Menu.collapsed then
@@ -956,7 +964,7 @@ local function main()
             local botClip = Menu.y + vh
             for si, sec in ipairs(Menu.sections) do
                 if y + Menu.sectionH > topClip and y < botClip then
-                    secLabels[si].Position = Vector2.new(Menu.x + 10, y + 2)
+                    secLabels[si].Position = Vector2.new(Menu.x + 12, y + 3)
                     secLabels[si].Text = "▸ " .. sec.title
                     secLabels[si].Visible = true
                 else
@@ -967,36 +975,36 @@ local function main()
                     local item = Menu.items[i]
                     local r = rows[i]
                     if y + Menu.rowH > topClip and y < botClip then
-                        r.label.Position = Vector2.new(Menu.x + 12, y + 5)
+                        r.label.Position = Vector2.new(Menu.x + 14, y + 7)
                         r.label.Text = item.label
                         r.label.Visible = true
                         if item.type == "toggle" then
                             local val = item.get()
-                            r.value.Position = Vector2.new(Menu.x + w - 36, y + 5)
+                            r.value.Position = Vector2.new(Menu.x + w - 44, y + 7)
                             r.value.Text = val and "[X]" or "[  ]"
                             r.value.Color = val and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(100, 120, 130)
                             r.value.Visible = true
                         elseif item.type == "slider" then
                             local val = item.get()
                             local t = math.clamp((val - item.min) / (item.max - item.min), 0, 1)
-                            local bx = Menu.x + 12
-                            local by = y + 18
-                            local bw = w - 24
+                            local bx = Menu.x + 14
+                            local by = y + 21
+                            local bw = w - 28
                             r.sbg.Position = Vector2.new(bx, by)
-                            r.sbg.Size = Vector2.new(bw, 3)
+                            r.sbg.Size = Vector2.new(bw, 4)
                             r.sbg.Visible = true
                             r.sfill.Position = Vector2.new(bx, by)
-                            r.sfill.Size = Vector2.new(bw * t, 3)
+                            r.sfill.Size = Vector2.new(bw * t, 4)
                             r.sfill.Visible = true
-                            r.shand.Position = Vector2.new(bx + bw * t - 2.5, by - 2.5)
-                            r.shand.Size = Vector2.new(5, 8)
+                            r.shand.Position = Vector2.new(bx + bw * t - 3, by - 3)
+                            r.shand.Size = Vector2.new(6, 10)
                             r.shand.Visible = true
-                            r.value.Position = Vector2.new(Menu.x + w - 60, y + 5)
+                            r.value.Position = Vector2.new(Menu.x + w - 80, y + 7)
                             r.value.Text = (item.step < 1) and string.format("%.2f", val) or tostring(math.floor(val))
                             r.value.Color = Color3.fromRGB(0, 255, 200)
                             r.value.Visible = true
                         elseif item.type == "cycle" then
-                            r.value.Position = Vector2.new(Menu.x + w - 90, y + 5)
+                            r.value.Position = Vector2.new(Menu.x + w - 110, y + 7)
                             r.value.Text = "◂ " .. tostring(item.get()) .. " ▸"
                             r.value.Color = Color3.fromRGB(255, 200, 100)
                             r.value.Visible = true
@@ -1052,8 +1060,8 @@ local function main()
 
     local function updateSlider(item, mouse)
         local w = aspect(Menu.width)
-        local bx = Menu.x + 12
-        local bw = w - 24
+        local bx = Menu.x + 14
+        local bw = w - 28
         local t = math.clamp((mouse.X - bx) / bw, 0, 1)
         local v = item.min + (item.max - item.min) * t
         v = math.floor((v + item.step / 2) / item.step) * item.step
@@ -1083,7 +1091,7 @@ local function main()
                 if inRect(m, Menu.x, Menu.y, w, vh) then
                     local delta = (input.Position and input.Position.Z) or 0
                     if delta == 0 then delta = 1 end
-                    Menu.scroll = Menu.scroll + delta * 30
+                    Menu.scroll = Menu.scroll + delta * 35
                     clampScroll()
                 end
                 return
@@ -1164,22 +1172,22 @@ local function main()
     if HAS_DRAWING then
         watermark = Drawing.new("Text")
         watermark.Text = AUTHOR .. " | " .. GUI_NAME .. " | P=Panic"
-        watermark.Size = 13
+        watermark.Size = 14
         watermark.Color = Color3.fromRGB(180, 255, 240)
         watermark.Outline = true
         watermark.Visible = true
         fpsText = Drawing.new("Text")
-        fpsText.Size = 12
+        fpsText.Size = 13
         fpsText.Color = Color3.fromRGB(150, 220, 230)
         fpsText.Outline = true
         fpsText.Visible = true
         pingText = Drawing.new("Text")
-        pingText.Size = 12
+        pingText.Size = 13
         pingText.Color = Color3.fromRGB(150, 220, 230)
         pingText.Outline = true
         pingText.Visible = true
         plText = Drawing.new("Text")
-        plText.Size = 11
+        plText.Size = 12
         plText.Color = Color3.fromRGB(150, 220, 230)
         plText.Outline = true
         plText.Visible = true
@@ -1197,7 +1205,7 @@ local function main()
         local sc = aspect(1)
         watermark.Visible = not (Stealth.Active or not Cfg.WatermarkVisible)
         if watermark.Visible then
-            watermark.Position = Vector2.new(10 * sc, vp.Y - 28 * sc)
+            watermark.Position = Vector2.new(10 * sc, vp.Y - 30 * sc)
         end
         if fpsText then
             if Stealth.Active or not Cfg.ShowFPS then
@@ -1218,7 +1226,7 @@ local function main()
             else
                 local p = 0
                 pcall(function() p = Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
-                pingText.Position = Vector2.new(10 * sc, 26 * sc)
+                pingText.Position = Vector2.new(10 * sc, 28 * sc)
                 pingText.Text = "Ping: " .. tostring(math.floor(p)) .. " ms"
                 pingText.Visible = true
             end
@@ -1233,7 +1241,7 @@ local function main()
                     local hp = hum and math.floor(hum.Health) or 0
                     table.insert(lines, plr.Name .. " [" .. tostring(hp) .. "]")
                 end
-                plText.Position = Vector2.new(vp.X - 180 * sc, 10 * sc)
+                plText.Position = Vector2.new(vp.X - 200 * sc, 10 * sc)
                 plText.Text = table.concat(lines, "\n")
                 plText.Visible = true
             end
