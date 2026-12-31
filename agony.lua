@@ -3,26 +3,22 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local Workspace = workspace
 local Stats = game:GetService("Stats")
-local SPLASH_IMAGE_ID = "rbxassetid://139187815037037"
+local VUser = game:GetService("VirtualUser")
+
 local LP = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local AUTHOR = "made levychess"
 local GUI_NAME = "doza"
-local CORE_ACTIVE = true
-
+local SPLASH_IMAGE_ID = "rbxassetid://139187815037037"
 local SPLASH_DURATION = 2.5
 
 local HAS_DRAWING = (Drawing ~= nil and Drawing.new ~= nil)
 local HAS_MOUSE = (mousemoverel ~= nil)
 
-local Config = {
+local Cfg = {
     Fly = { Enabled = false, Speed = 60, Acceleration = 0.12, Damping = 0.10, Key = Enum.KeyCode.F },
     Noclip = { Enabled = false, Key = Enum.KeyCode.V },
-    Aimbot = {
-        Enabled = false, Smoothness = 0.10, FOV = 120, Part = "Head",
-        Key = Enum.KeyCode.U, ShowFOV = true, SubSteps = 6, Deadzone = 3,
-        MaxDistance = 500,
-    },
+    Aimbot = { Enabled = false, Smoothness = 0.10, FOV = 120, Part = "Head", Key = Enum.KeyCode.U, ShowFOV = true, SubSteps = 6, Deadzone = 3, MaxDistance = 500 },
     ESP = { Enabled = true, FillColor = Color3.fromRGB(0, 255, 200), OutlineColor = Color3.fromRGB(255, 255, 255), FillTransparency = 0.6, Preset = 1 },
     ESPBox = { Enabled = false, Key = Enum.KeyCode.B, Color = Color3.fromRGB(0, 255, 200), Thickness = 1, ShowHealth = true, ShowName = true },
     Tracers = { Enabled = true, Color = Color3.fromRGB(255, 100, 100), Thickness = 2, Style = "Top" },
@@ -32,727 +28,1147 @@ local Config = {
     BunnyHop = { Enabled = false, Key = Enum.KeyCode.N },
     AutoStrafe = { Enabled = false, Key = Enum.KeyCode.M },
     AntiAFK = { Enabled = true, Interval = 60 },
-    MenuVisible = true,
-    WatermarkVisible = true,
-    ShowFPS = true,
-    ShowPing = true,
-    ShowPlayerList = true,
-    HideOnTab = false,
+    MenuVisible = true, WatermarkVisible = true, ShowFPS = true, ShowPing = true, ShowPlayerList = true, HideOnTab = false,
 }
 
-local Stealth = {
-    Active = false, LastPanicTime = 0, ConfirmWindow = 1.5,
-    ReturnPending = false, AutoPanicEnabled = true,
-    ModeratorKeywords = {"Moderator", "Admin", "Owner", "Developer", "MOD", "ADMIN"},
-}
+local Stealth = { Active = false, LastPanicTime = 0, ConfirmWindow = 1.5, ReturnPending = false, AutoPanicEnabled = true, ModeratorKeywords = {"Moderator", "Admin", "Owner", "Developer", "MOD", "ADMIN"} }
 local SavedState = nil
 
-local function getChar() return LP.Character end
-local function getRoot()
-    local c = getChar()
-    return c and c:FindFirstChild("HumanoidRootPart")
-end
-local function getHumanoid()
-    local c = getChar()
-    return c and c:FindFirstChildOfClass("Humanoid")
-end
-local function getViewport() return Camera.ViewportSize end
-local function aspectCompensate(v)
-    local vp = getViewport()
-    local aspect = vp.X / vp.Y
-    local aspectMul = math.clamp(aspect / (16 / 9), 0.75, 1.35)
-    local resMul = math.clamp(vp.X / 1920, 0.7, 1.5)
-    return v * aspectMul * resMul
-end
-
 local ESP_COLORS = {
-    Color3.fromRGB(0, 255, 200),
-    Color3.fromRGB(255, 80, 80),
-    Color3.fromRGB(80, 160, 255),
-    Color3.fromRGB(255, 255, 80),
+    Color3.fromRGB(0, 255, 200), Color3.fromRGB(255, 80, 80),
+    Color3.fromRGB(80, 160, 255), Color3.fromRGB(255, 255, 80),
     Color3.fromRGB(255, 80, 255),
 }
 
-local splashGui = nil
+local function main()
+    local function getChar() return LP.Character end
+    local function getRoot()
+        local c = LP.Character
+        return c and c:FindFirstChild("HumanoidRootPart")
+    end
+    local function getHum()
+        local c = LP.Character
+        return c and c:FindFirstChildOfClass("Humanoid")
+    end
+    local function getVP() return Camera.ViewportSize end
+    local function aspect(v)
+        local vp = getVP()
+        local a = vp.X / vp.Y
+        return v * math.clamp(a / (16 / 9), 0.75, 1.35) * math.clamp(vp.X / 1920, 0.7, 1.5)
+    end
 
-local function showSplash()
-    pcall(function()
-        local parent = game:GetService("CoreGui")
-        if not parent then parent = LP:WaitForChild("PlayerGui") end
-        splashGui = Instance.new("ScreenGui")
-        splashGui.Name = "dozaSplash"
-        splashGui.IgnoreGuiInset = true
-        splashGui.DisplayOrder = 999999
-        splashGui.Parent = parent
-        local frame = Instance.new("Frame")
-        frame.Size = UDim2.new(0, 260, 0, 300)
-        frame.AnchorPoint = Vector2.new(0.5, 0.5)
-        frame.Position = UDim2.new(0.5, 0, 0.5, 0)
-        frame.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
-        frame.BackgroundTransparency = 0.15
-        frame.BorderSizePixel = 0
-        frame.Parent = splashGui
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 16)
-        corner.Parent = frame
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = Color3.fromRGB(0, 255, 200)
-        stroke.Thickness = 1.5
-        stroke.Transparency = 0.2
-        stroke.Parent = frame
-        local img = Instance.new("ImageLabel")
-        img.Size = UDim2.new(1, -24, 1, -60)
-        img.Position = UDim2.new(0, 12, 0, 12)
-        img.BackgroundTransparency = 1
-        img.Image = SPLASH_IMAGE_ID
-        img.ScaleType = Enum.ScaleType.Fit
-        img.Parent = frame
-        local label = Instance.new("TextLabel")
-        label.Size = UDim2.new(1, 0, 0, 30)
-        label.Position = UDim2.new(0, 0, 1, -40)
-        label.BackgroundTransparency = 1
-        label.Text = "doza"
-        label.TextColor3 = Color3.fromRGB(0, 255, 200)
-        label.Font = Enum.Font.GothamBold
-        label.TextSize = 18
-        label.Parent = frame
-        task.delay(SPLASH_DURATION, function()
-            if splashGui then
-                splashGui:Destroy()
-                splashGui = nil
-            end
+    local function showSplash()
+        pcall(function()
+            local parent = LP:FindFirstChild("PlayerGui") or LP:WaitForChild("PlayerGui", 2)
+            if not parent then return end
+            local gui = Instance.new("ScreenGui")
+            gui.Name = "dozaSplash"
+            gui.IgnoreGuiInset = true
+            gui.DisplayOrder = 999999
+            gui.Parent = parent
+            local frame = Instance.new("Frame")
+            frame.Size = UDim2.new(0, 260, 0, 300)
+            frame.AnchorPoint = Vector2.new(0.5, 0.5)
+            frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+            frame.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
+            frame.BackgroundTransparency = 0.1
+            frame.BorderSizePixel = 0
+            frame.Parent = gui
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UDim.new(0, 16)
+            c.Parent = frame
+            local s = Instance.new("UIStroke")
+            s.Color = Color3.fromRGB(0, 255, 200)
+            s.Thickness = 1.5
+            s.Transparency = 0.2
+            s.Parent = frame
+            local img = Instance.new("ImageLabel")
+            img.Size = UDim2.new(1, -24, 1, -60)
+            img.Position = UDim2.new(0, 12, 0, 12)
+            img.BackgroundTransparency = 1
+            img.Image = SPLASH_IMAGE_ID
+            img.ScaleType = Enum.ScaleType.Fit
+            img.Parent = frame
+            local label = Instance.new("TextLabel")
+            label.Size = UDim2.new(1, 0, 0, 30)
+            label.Position = UDim2.new(0, 0, 1, -40)
+            label.BackgroundTransparency = 1
+            label.Text = "doza"
+            label.TextColor3 = Color3.fromRGB(0, 255, 200)
+            label.Font = Enum.Font.GothamBold
+            label.TextSize = 18
+            label.Parent = frame
+            task.delay(SPLASH_DURATION, function()
+                pcall(function()
+                    if gui and gui.Parent then gui:Destroy() end
+                end)
+            end)
         end)
+    end
+    pcall(showSplash)
+
+    local fly = { vel = nil, att = nil, align = nil, curVel = Vector3.zero }
+    local function stopFly()
+        fly.curVel = Vector3.zero
+        if fly.vel then fly.vel:Destroy() fly.vel = nil end
+        if fly.att then fly.att:Destroy() fly.att = nil end
+        if fly.align then fly.align:Destroy() fly.align = nil end
+        local hum = getHum()
+        if hum then hum.PlatformStand = false hum.AutoRotate = true end
+    end
+    local function startFly()
+        local root, hum = getRoot(), getHum()
+        if not root or not hum then return end
+        hum.PlatformStand = true
+        hum.AutoRotate = false
+        fly.att = Instance.new("Attachment")
+        fly.att.Parent = root
+        fly.vel = Instance.new("LinearVelocity")
+        fly.vel.Attachment0 = fly.att
+        fly.vel.MaxForce = 5e5
+        fly.vel.VectorVelocity = Vector3.zero
+        fly.vel.Parent = root
+        fly.align = Instance.new("AlignOrientation")
+        fly.align.Attachment0 = fly.att
+        fly.align.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        fly.align.MaxTorque = 1e6
+        fly.align.Responsiveness = 25
+        fly.align.Parent = root
+    end
+
+    RunService.RenderStepped:Connect(function(dt)
+        if Stealth.Active or not Cfg.Fly.Enabled then return end
+        if not fly.vel or not fly.vel.Parent then
+            startFly()
+            if not fly.vel then return end
+        end
+        local root = getRoot()
+        if not root then return end
+        local move = Vector3.zero
+        if UIS:IsKeyDown(Enum.KeyCode.W) then move += Camera.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then move -= Camera.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then move -= Camera.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then move += Camera.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0, 1, 0) end
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0, 1, 0) end
+        local target = Vector3.zero
+        if move.Magnitude > 0 then target = move.Unit * Cfg.Fly.Speed end
+        local t = (target.Magnitude > fly.curVel.Magnitude) and Cfg.Fly.Acceleration or Cfg.Fly.Damping
+        fly.curVel = fly.curVel:Lerp(target, 1 - (1 - t) ^ (dt * 60))
+        fly.vel.VectorVelocity = fly.curVel
+        local look = Camera.CFrame.LookVector
+        local flat = Vector3.new(look.X, 0, look.Z)
+        if flat.Magnitude > 0.001 then flat = flat.Unit else flat = Vector3.new(0, 0, -1) end
+        fly.align.CFrame = CFrame.lookAt(root.Position, root.Position + flat)
     end)
-end
 
-showSplash()
+    RunService.Stepped:Connect(function()
+        if Stealth.Active or not Cfg.Noclip.Enabled then return end
+        local c = LP.Character
+        if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end)
 
-local flyVel, flyAtt, flyAlign
-local currentFlyVelocity = Vector3.zero
-
-local function stopFly()
-    currentFlyVelocity = Vector3.zero
-    if flyVel then flyVel:Destroy() flyVel = nil end
-    if flyAtt then flyAtt:Destroy() flyAtt = nil end
-    if flyAlign then flyAlign:Destroy() flyAlign = nil end
-    local hum = getHumanoid()
-    if hum then hum.PlatformStand = false hum.AutoRotate = true end
-end
-
-local function startFly()
-    if not CORE_ACTIVE then return end
-    local root = getRoot()
-    local hum = getHumanoid()
-    if not root or not hum then return end
-    hum.PlatformStand = true
-    hum.AutoRotate = false
-    flyAtt = Instance.new("Attachment")
-    flyAtt.Parent = root
-    flyVel = Instance.new("LinearVelocity")
-    flyVel.Attachment0 = flyAtt
-    flyVel.MaxForce = 5e5
-    flyVel.VectorVelocity = Vector3.zero
-    flyVel.Parent = root
-    flyAlign = Instance.new("AlignOrientation")
-    flyAlign.Attachment0 = flyAtt
-    flyAlign.Mode = Enum.OrientationAlignmentMode.OneAttachment
-    flyAlign.MaxTorque = 1e6
-    flyAlign.Responsiveness = 25
-    flyAlign.Parent = root
-end
-
-RunService.RenderStepped:Connect(function(dt)
-    if not CORE_ACTIVE then return end
-    if Stealth.Active or not Config.Fly.Enabled then return end
-    if not flyVel or not flyVel.Parent then
-        startFly()
-        if not flyVel then return end
+    local aim = { target = nil, lockTime = 0, mult = 0 }
+    local cache = { target = nil, time = 0 }
+    local function resetAim()
+        aim.target = nil aim.lockTime = 0 aim.mult = 0
     end
-    local root = getRoot()
-    if not root then return end
-    local move = Vector3.zero
-    if UIS:IsKeyDown(Enum.KeyCode.W) then move += Camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.S) then move -= Camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.A) then move -= Camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.D) then move += Camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0, 1, 0) end
-    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0, 1, 0) end
-    local targetVel = Vector3.zero
-    if move.Magnitude > 0 then targetVel = move.Unit * Config.Fly.Speed end
-    local t = (targetVel.Magnitude > currentFlyVelocity.Magnitude) and Config.Fly.Acceleration or Config.Fly.Damping
-    local alpha = 1 - (1 - t) ^ (dt * 60)
-    currentFlyVelocity = currentFlyVelocity:Lerp(targetVel, alpha)
-    flyVel.VectorVelocity = currentFlyVelocity
-    local camLook = Camera.CFrame.LookVector
-    local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
-    if flatLook.Magnitude > 0.001 then flatLook = flatLook.Unit else flatLook = Vector3.new(0, 0, -1) end
-    flyAlign.CFrame = CFrame.lookAt(root.Position, root.Position + flatLook)
-end)
-
-RunService.Stepped:Connect(function()
-    if not CORE_ACTIVE then return end
-    if Stealth.Active or not Config.Noclip.Enabled then return end
-    local c = getChar()
-    if not c then return end
-    for _, part in ipairs(c:GetDescendants()) do
-        if part:IsA("BasePart") then part.CanCollide = false end
+    local function validTarget(part, hum)
+        if not part or not part.Parent then return false end
+        if not part:IsDescendantOf(Workspace) then return false end
+        if not hum or hum.Health <= 0 then return false end
+        return true
     end
-end)
-
-local aimState = { lockedTarget = nil, lockTime = 0, currentMult = 0 }
-local targetCache = { target = nil, time = 0 }
-
-local function resetAimState()
-    aimState.lockedTarget = nil
-    aimState.lockTime = 0
-    aimState.currentMult = 0
-end
-
-local function isTargetValid(part, hum)
-    if not part or not part.Parent then return false end
-    if not part:IsDescendantOf(Workspace) then return false end
-    if not hum or hum.Health <= 0 then return false end
-    return true
-end
-
-local function getTarget()
-    local now = tick()
-    local myRoot = getRoot()
-    if targetCache.target and (now - targetCache.time) < 0.08 then
-        local hum = targetCache.target.Parent and targetCache.target.Parent:FindFirstChildOfClass("Humanoid")
-        if isTargetValid(targetCache.target, hum) then
-            if not myRoot or (targetCache.target.Position - myRoot.Position).Magnitude <= Config.Aimbot.MaxDistance then
-                return targetCache.target
+    local function getTarget()
+        local now = tick()
+        local myRoot = getRoot()
+        if cache.target and (now - cache.time) < 0.08 then
+            local hum = cache.target.Parent and cache.target.Parent:FindFirstChildOfClass("Humanoid")
+            if validTarget(cache.target, hum) then
+                if not myRoot or (cache.target.Position - myRoot.Position).Magnitude <= Cfg.Aimbot.MaxDistance then
+                    return cache.target
+                end
             end
+            cache.target = nil
         end
-        targetCache.target = nil
-    end
-    local mousePos = UIS:GetMouseLocation()
-    local best, bestDist = nil, Config.Aimbot.FOV
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr == LP or not plr.Character then continue end
-        local part = plr.Character:FindFirstChild(Config.Aimbot.Part)
-        local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-        if not isTargetValid(part, hum) then continue end
-        if myRoot and (part.Position - myRoot.Position).Magnitude > Config.Aimbot.MaxDistance then continue end
-        local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
-        if not onScreen then continue end
-        local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-        if dist < bestDist then bestDist = dist best = part end
-    end
-    targetCache.target = best
-    targetCache.time = now
-    return best
-end
-
-RunService.RenderStepped:Connect(function(dt)
-    if not CORE_ACTIVE then return end
-    if Stealth.Active or not Config.Aimbot.Enabled then
-        resetAimState()
-        return
-    end
-    if not HAS_MOUSE then return end
-    if aimState.lockedTarget then
-        local hum = aimState.lockedTarget.Parent and aimState.lockedTarget.Parent:FindFirstChildOfClass("Humanoid")
-        if not isTargetValid(aimState.lockedTarget, hum) then resetAimState() end
-    end
-    local target = getTarget()
-    if not target then resetAimState() return end
-    if aimState.lockedTarget ~= target then
-        aimState.lockedTarget = target
-        aimState.lockTime = tick()
-        aimState.currentMult = 0
-    end
-    local screenPos = Camera:WorldToViewportPoint(target.Position)
-    local mousePos = UIS:GetMouseLocation()
-    local delta = Vector2.new(screenPos.X, screenPos.Y) - mousePos
-    local pixelDist = delta.Magnitude
-    if pixelDist < Config.Aimbot.Deadzone then
-        aimState.currentMult = aimState.currentMult * 0.8
-        return
-    end
-    local timeSinceLock = tick() - aimState.lockTime
-    local easeIn = math.clamp(timeSinceLock / 0.20, 0, 1)
-    local easeOut = math.clamp(pixelDist / 80, 0.25, 1)
-    local targetMult = easeIn * easeOut
-    aimState.currentMult = aimState.currentMult + (targetMult - aimState.currentMult) * math.clamp(dt * 8, 0, 1)
-    local totalStep = delta * Config.Aimbot.Smoothness * aimState.currentMult
-    local subSteps = math.max(1, Config.Aimbot.SubSteps)
-    local subStep = totalStep / subSteps
-    for i = 1, subSteps do
-        local ok = pcall(mousemoverel, subStep.X, subStep.Y)
-        if not ok then break end
-    end
-end)
-
-local highlights = {}
-local espFrame = 0
-
-RunService.Heartbeat:Connect(function()
-    if not CORE_ACTIVE then
-        for plr, h in pairs(highlights) do
-            if h and h.Parent then h:Destroy() end
-            highlights[plr] = nil
+        local mouse = UIS:GetMouseLocation()
+        local best, bestDist = nil, Cfg.Aimbot.FOV
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr == LP or not plr.Character then continue end
+            local part = plr.Character:FindFirstChild(Cfg.Aimbot.Part)
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            if not validTarget(part, hum) then continue end
+            if myRoot and (part.Position - myRoot.Position).Magnitude > Cfg.Aimbot.MaxDistance then continue end
+            local sp, on = Camera:WorldToViewportPoint(part.Position)
+            if not on then continue end
+            local d = (Vector2.new(sp.X, sp.Y) - mouse).Magnitude
+            if d < bestDist then bestDist = d best = part end
         end
-        return
+        cache.target = best
+        cache.time = now
+        return best
     end
-    if Stealth.Active then
-        for plr, h in pairs(highlights) do
-            if h and h.Parent then h:Destroy() end
-            highlights[plr] = nil
+
+    RunService.RenderStepped:Connect(function(dt)
+        if Stealth.Active or not Cfg.Aimbot.Enabled or not HAS_MOUSE then
+            resetAim()
+            return
         end
-        return
-    end
-    espFrame += 1
-    if espFrame % 3 ~= 0 then return end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr == LP then continue end
-        if Config.ESP.Enabled and plr.Character then
-            local h = highlights[plr]
-            if not h or not h.Parent then
-                h = Instance.new("Highlight")
-                h.Name = "ESP_Highlight"
-                h.Adornee = plr.Character
-                h.Parent = Camera
-                highlights[plr] = h
-            else
-                h.Adornee = plr.Character
-            end
-            h.FillColor = Config.ESP.FillColor
-            h.OutlineColor = Config.ESP.OutlineColor
-            h.FillTransparency = Config.ESP.FillTransparency
-            h.OutlineTransparency = 0
-        else
-            if highlights[plr] then highlights[plr]:Destroy() highlights[plr] = nil end
+        if aim.target then
+            local hum = aim.target.Parent and aim.target.Parent:FindFirstChildOfClass("Humanoid")
+            if not validTarget(aim.target, hum) then resetAim() end
         end
-    end
-end)
+        local target = getTarget()
+        if not target then resetAim() return end
+        if aim.target ~= target then
+            aim.target = target
+            aim.lockTime = tick()
+            aim.mult = 0
+        end
+        local sp = Camera:WorldToViewportPoint(target.Position)
+        local mouse = UIS:GetMouseLocation()
+        local delta = Vector2.new(sp.X, sp.Y) - mouse
+        local dist = delta.Magnitude
+        if dist < Cfg.Aimbot.Deadzone then
+            aim.mult = aim.mult * 0.8
+            return
+        end
+        local easeIn = math.clamp((tick() - aim.lockTime) / 0.20, 0, 1)
+        local easeOut = math.clamp(dist / 80, 0.25, 1)
+        aim.mult = aim.mult + (easeIn * easeOut - aim.mult) * math.clamp(dt * 8, 0, 1)
+        local step = delta * Cfg.Aimbot.Smoothness * aim.mult
+        local subs = math.max(1, Cfg.Aimbot.SubSteps)
+        local subStep = step / subs
+        for i = 1, subs do
+            local ok = pcall(mousemoverel, subStep.X, subStep.Y)
+            if not ok then break end
+        end
+    end)
 
-local espBoxes = {}
+    local highlights = {}
+    local espBoxes = {}
+    local tracers = {}
+    local espFrame = 0
 
-local function getBoxCorners(part)
-    local cf = part.CFrame
-    local size = part.Size
-    local topCF = cf * CFrame.new(0, size.Y / 2, 0)
-    local bottomCF = cf * CFrame.new(0, -size.Y / 2, 0)
-    local offsets = {
-        Vector3.new(-size.X/2, 0, -size.Z/2),
-        Vector3.new(size.X/2, 0, -size.Z/2),
-        Vector3.new(size.X/2, 0, size.Z/2),
-        Vector3.new(-size.X/2, 0, size.Z/2),
-    }
-    local top, bottom = {}, {}
-    for i, off in ipairs(offsets) do
-        top[i] = Camera:WorldToViewportPoint((topCF * CFrame.new(off)).Position)
-        bottom[i] = Camera:WorldToViewportPoint((bottomCF * CFrame.new(off)).Position)
-    end
-    return top, bottom
-end
-
-if HAS_DRAWING then
-    RunService.RenderStepped:Connect(function()
-        if not CORE_ACTIVE then return end
-        if Stealth.Active or not Config.ESPBox.Enabled then
-            for _, b in pairs(espBoxes) do
-                if b.box then b.box.Visible = false end
-                if b.healthBg then b.healthBg.Visible = false end
-                if b.healthFill then b.healthFill.Visible = false end
-                if b.name then b.name.Visible = false end
+    RunService.Heartbeat:Connect(function()
+        if Stealth.Active then
+            for plr, h in pairs(highlights) do
+                if h and h.Parent then h:Destroy() end
+                highlights[plr] = nil
             end
             return
         end
+        espFrame += 1
+        if espFrame % 3 ~= 0 then return end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr == LP then continue end
+            if Cfg.ESP.Enabled and plr.Character then
+                local h = highlights[plr]
+                if not h or not h.Parent then
+                    h = Instance.new("Highlight")
+                    h.Name = "ESP_Highlight"
+                    h.Adornee = plr.Character
+                    h.Parent = Camera
+                    highlights[plr] = h
+                else
+                    h.Adornee = plr.Character
+                end
+                h.FillColor = Cfg.ESP.FillColor
+                h.OutlineColor = Cfg.ESP.OutlineColor
+                h.FillTransparency = Cfg.ESP.FillTransparency
+                h.OutlineTransparency = 0
+            else
+                if highlights[plr] then highlights[plr]:Destroy() highlights[plr] = nil end
+            end
+        end
+    end)
+
+    local function boxCorners(part)
+        local cf = part.CFrame
+        local size = part.Size
+        local topCF = cf * CFrame.new(0, size.Y / 2, 0)
+        local botCF = cf * CFrame.new(0, -size.Y / 2, 0)
+        local offs = {
+            Vector3.new(-size.X/2, 0, -size.Z/2), Vector3.new(size.X/2, 0, -size.Z/2),
+            Vector3.new(size.X/2, 0, size.Z/2), Vector3.new(-size.X/2, 0, size.Z/2),
+        }
+        local top, bot = {}, {}
+        for i, o in ipairs(offs) do
+            top[i] = Camera:WorldToViewportPoint((topCF * CFrame.new(o)).Position)
+            bot[i] = Camera:WorldToViewportPoint((botCF * CFrame.new(o)).Position)
+        end
+        return top, bot
+    end
+
+    if HAS_DRAWING then
+        RunService.RenderStepped:Connect(function()
+            if Stealth.Active or not Cfg.ESPBox.Enabled then
+                for _, b in pairs(espBoxes) do
+                    if b.box then b.box.Visible = false end
+                    if b.hpBg then b.hpBg.Visible = false end
+                    if b.hpFill then b.hpFill.Visible = false end
+                    if b.name then b.name.Visible = false end
+                end
+                return
+            end
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr == LP or not plr.Character then continue end
+                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                if not hrp or not hum or hum.Health <= 0 then
+                    if espBoxes[plr] then
+                        if espBoxes[plr].box then espBoxes[plr].box.Visible = false end
+                        if espBoxes[plr].hpBg then espBoxes[plr].hpBg.Visible = false end
+                        if espBoxes[plr].hpFill then espBoxes[plr].hpFill.Visible = false end
+                        if espBoxes[plr].name then espBoxes[plr].name.Visible = false end
+                    end
+                    continue
+                end
+                local top, bot = boxCorners(hrp)
+                local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
+                local any = false
+                for i = 1, 4 do
+                    local t, ton = top[i]
+                    local b, bon = bot[i]
+                    if ton or bon then any = true end
+                    for _, x in ipairs({t.X, b.X}) do
+                        if x < minX then minX = x end
+                        if x > maxX then maxX = x end
+                    end
+                    for _, y in ipairs({t.Y, b.Y}) do
+                        if y < minY then minY = y end
+                        if y > maxY then maxY = y end
+                    end
+                end
+                if not espBoxes[plr] then
+                    local b = {}
+                    b.box = Drawing.new("Square")
+                    b.box.Color = Cfg.ESPBox.Color
+                    b.box.Filled = false
+                    b.box.Thickness = Cfg.ESPBox.Thickness
+                    b.hpBg = Drawing.new("Square")
+                    b.hpBg.Color = Color3.fromRGB(0, 0, 0)
+                    b.hpBg.Filled = true
+                    b.hpBg.Transparency = 0.7
+                    b.hpFill = Drawing.new("Square")
+                    b.hpFill.Color = Color3.fromRGB(0, 255, 0)
+                    b.hpFill.Filled = true
+                    b.hpFill.Transparency = 1
+                    b.name = Drawing.new("Text")
+                    b.name.Size = 12
+                    b.name.Color = Color3.fromRGB(255, 255, 255)
+                    b.name.Outline = true
+                    b.name.Center = true
+                    espBoxes[plr] = b
+                end
+                local b = espBoxes[plr]
+                local bw = math.max(maxX - minX, 2)
+                local bh = math.max(maxY - minY, 2)
+                if any and bw < 2000 and bh < 2000 then
+                    b.box.Position = Vector2.new(minX, minY)
+                    b.box.Size = Vector2.new(bw, bh)
+                    b.box.Visible = true
+                    if Cfg.ESPBox.ShowHealth then
+                        local hp = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+                        local barW = 3
+                        b.hpBg.Position = Vector2.new(minX - barW - 3, minY)
+                        b.hpBg.Size = Vector2.new(barW, bh)
+                        b.hpBg.Visible = true
+                        b.hpFill.Position = Vector2.new(minX - barW - 3, minY + bh * (1 - hp))
+                        b.hpFill.Size = Vector2.new(barW, bh * hp)
+                        b.hpFill.Color = Color3.fromRGB(255 * (1 - hp), 255 * hp, 0)
+                        b.hpFill.Visible = true
+                    else
+                        b.hpBg.Visible = false
+                        b.hpFill.Visible = false
+                    end
+                    if Cfg.ESPBox.ShowName then
+                        b.name.Position = Vector2.new(minX + bw / 2, minY - 16)
+                        b.name.Text = plr.Name
+                        b.name.Visible = true
+                    else
+                        b.name.Visible = false
+                    end
+                else
+                    b.box.Visible = false
+                    b.hpBg.Visible = false
+                    b.hpFill.Visible = false
+                    b.name.Visible = false
+                end
+            end
+        end)
+    end
+
+    if HAS_DRAWING then
+        RunService.RenderStepped:Connect(function()
+            if Stealth.Active or not Cfg.Tracers.Enabled then
+                for _, l in pairs(tracers) do if l then l.Visible = false end end
+                return
+            end
+            local vp = getVP()
+            local th = aspect(Cfg.Tracers.Thickness)
+            local fx, fy
+            if Cfg.Tracers.Style == "Top" then fx, fy = vp.X / 2, 0
+            elseif Cfg.Tracers.Style == "Bottom" then fx, fy = vp.X / 2, vp.Y
+            else fx, fy = vp.X / 2, vp.Y / 2 end
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr == LP or not plr.Character then continue end
+                local root = plr.Character:FindFirstChild("HumanoidRootPart")
+                if not root then continue end
+                if not tracers[plr] then
+                    local line = Drawing.new("Line")
+                    line.Color = Cfg.Tracers.Color
+                    line.Transparency = 0.9
+                    tracers[plr] = line
+                end
+                local line = tracers[plr]
+                local sp, on = Camera:WorldToViewportPoint(root.Position)
+                if on then
+                    line.From = Vector2.new(fx, fy)
+                    line.To = Vector2.new(sp.X, sp.Y)
+                    line.Thickness = th
+                    line.Visible = true
+                else
+                    line.Visible = false
+                end
+            end
+        end)
+    end
+
+    local fovCircle = nil
+    if HAS_DRAWING then
+        fovCircle = Drawing.new("Circle")
+        fovCircle.Thickness = 1
+        fovCircle.Color = Color3.fromRGB(0, 255, 200)
+        fovCircle.Transparency = 0.7
+        fovCircle.NumSides = 64
+        fovCircle.Radius = Cfg.Aimbot.FOV
+        fovCircle.Visible = false
+    end
+
+    RunService.RenderStepped:Connect(function()
+        if not fovCircle then return end
+        if Stealth.Active or not (Cfg.Aimbot.ShowFOV and Cfg.Aimbot.Enabled) then
+            fovCircle.Visible = false
+            return
+        end
+        fovCircle.Position = UIS:GetMouseLocation()
+        fovCircle.Radius = aspect(Cfg.Aimbot.FOV)
+        fovCircle.Visible = true
+    end)
+
+    local function doFling(char)
+        if not char then return end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then return end
+        local myRoot = getRoot()
+        if not myRoot then return end
+        local dir = hrp.Position - myRoot.Position
+        if dir.Magnitude < 0.1 then dir = Vector3.new(0, 1, 0) end
+        dir = dir.Unit
+        local bv = Instance.new("BodyVelocity")
+        bv.Velocity = dir * Cfg.Fling.Power + Vector3.new(0, 60, 0)
+        bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+        bv.Parent = hrp
+        task.delay(0.15, function()
+            if bv and bv.Parent then bv:Destroy() end
+        end)
+    end
+
+    RunService.Heartbeat:Connect(function()
+        if Stealth.Active or not Cfg.Fling.Enabled then return end
+        local myRoot = getRoot()
+        if not myRoot then return end
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr == LP or not plr.Character then continue end
             local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-            if not hrp or not hum or hum.Health <= 0 then
-                if espBoxes[plr] then
-                    if espBoxes[plr].box then espBoxes[plr].box.Visible = false end
-                    if espBoxes[plr].healthBg then espBoxes[plr].healthBg.Visible = false end
-                    if espBoxes[plr].healthFill then espBoxes[plr].healthFill.Visible = false end
-                    if espBoxes[plr].name then espBoxes[plr].name.Visible = false end
-                end
-                continue
-            end
-            local top, bottom = getBoxCorners(hrp)
-            local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
-            local anyVisible = false
-            for i = 1, 4 do
-                local t, ton = top[i]
-                local b, bon = bottom[i]
-                if ton or bon then anyVisible = true end
-                local xs = {t.X, b.X}
-                local ys = {t.Y, b.Y}
-                for _, x in ipairs(xs) do
-                    if x < minX then minX = x end
-                    if x > maxX then maxX = x end
-                end
-                for _, y in ipairs(ys) do
-                    if y < minY then minY = y end
-                    if y > maxY then maxY = y end
-                end
-            end
-            if not espBoxes[plr] then
-                local b = {}
-                b.box = Drawing.new("Square")
-                b.box.Color = Config.ESPBox.Color
-                b.box.Filled = false
-                b.box.Thickness = Config.ESPBox.Thickness
-                b.healthBg = Drawing.new("Square")
-                b.healthBg.Color = Color3.fromRGB(0, 0, 0)
-                b.healthBg.Filled = true
-                b.healthBg.Transparency = 0.7
-                b.healthFill = Drawing.new("Square")
-                b.healthFill.Color = Color3.fromRGB(0, 255, 0)
-                b.healthFill.Filled = true
-                b.healthFill.Transparency = 1
-                b.name = Drawing.new("Text")
-                b.name.Size = 12
-                b.name.Color = Color3.fromRGB(255, 255, 255)
-                b.name.Outline = true
-                b.name.Center = true
-                espBoxes[plr] = b
-            end
-            local b = espBoxes[plr]
-            local boxW = math.max(maxX - minX, 2)
-            local boxH = math.max(maxY - minY, 2)
-            if anyVisible and boxW < 2000 and boxH < 2000 then
-                b.box.Position = Vector2.new(minX, minY)
-                b.box.Size = Vector2.new(boxW, boxH)
-                b.box.Visible = true
-                if Config.ESPBox.ShowHealth then
-                    local hp = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
-                    local barW = 3
-                    local barX = minX - barW - 3
-                    b.healthBg.Position = Vector2.new(barX, minY)
-                    b.healthBg.Size = Vector2.new(barW, boxH)
-                    b.healthBg.Visible = true
-                    b.healthFill.Position = Vector2.new(barX, minY + boxH * (1 - hp))
-                    b.healthFill.Size = Vector2.new(barW, boxH * hp)
-                    b.healthFill.Color = Color3.fromRGB(255 * (1 - hp), 255 * hp, 0)
-                    b.healthFill.Visible = true
-                else
-                    b.healthBg.Visible = false
-                    b.healthFill.Visible = false
-                end
-                if Config.ESPBox.ShowName then
-                    b.name.Position = Vector2.new(minX + boxW / 2, minY - 16)
-                    b.name.Text = plr.Name
-                    b.name.Visible = true
-                else
-                    b.name.Visible = false
-                end
-            else
-                b.box.Visible = false
-                b.healthBg.Visible = false
-                b.healthFill.Visible = false
-                b.name.Visible = false
+            if not hrp then continue end
+            if (hrp.Position - myRoot.Position).Magnitude < 5 then
+                doFling(plr.Character)
             end
         end
     end)
-end
 
-local tracers = {}
+    local function applyMove()
+        local hum = getHum()
+        if not hum then return end
+        if Cfg.Movement.Apply then
+            hum.WalkSpeed = Cfg.Movement.WalkSpeed
+            hum.JumpPower = Cfg.Movement.JumpPower
+        else
+            hum.WalkSpeed = 16
+            hum.JumpPower = 50
+        end
+    end
+    LP.CharacterAdded:Connect(function()
+        task.wait(0.5)
+        applyMove()
+    end)
 
-if HAS_DRAWING then
-    RunService.RenderStepped:Connect(function()
-        if not CORE_ACTIVE then return end
-        if Stealth.Active or not Config.Tracers.Enabled then
-            for _, l in pairs(tracers) do if l then l.Visible = false end end
+    UIS.JumpRequest:Connect(function()
+        if Stealth.Active or not Cfg.InfiniteJump.Enabled then return end
+        local hum = getHum()
+        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+    end)
+
+    RunService.Heartbeat:Connect(function()
+        if Stealth.Active or not Cfg.BunnyHop.Enabled then return end
+        local hum = getHum()
+        if not hum then return end
+        if hum.FloorMaterial ~= Enum.Material.Air then
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end)
+
+    local strafe = 1
+    local lastStrafe = 0
+    RunService.Heartbeat:Connect(function()
+        if Stealth.Active or not Cfg.AutoStrafe.Enabled then return end
+        local hum = getHum()
+        if not hum or hum.FloorMaterial ~= Enum.Material.Air then return end
+        if tick() - lastStrafe < 0.15 then return end
+        lastStrafe = tick()
+        strafe = -strafe
+        pcall(function()
+            VUser:CaptureController()
+            if strafe > 0 then
+                VUser:KeyDown(0x44)
+                task.delay(0.1, function() VUser:KeyUp(0x44) end)
+            else
+                VUser:KeyDown(0x41)
+                task.delay(0.1, function() VUser:KeyUp(0x41) end)
+            end
+        end)
+    end)
+
+    task.spawn(function()
+        while true do
+            task.wait(Cfg.AntiAFK.Interval)
+            if Cfg.AntiAFK.Enabled and not Stealth.Active then
+                pcall(function()
+                    VUser:CaptureController()
+                    VUser:ClickButton1(Vector2.new(math.random(100, 800), math.random(100, 600)))
+                end)
+            end
+        end
+    end)
+
+    local ui = {}
+    for i = 1, #Cfg do end
+
+    local Menu = {
+        x = 20, y = 20, width = 230, titleH = 32, sectionH = 20, rowH = 22,
+        collapsed = false, scroll = 0,
+        sections = {
+            { title = "Movement", startIdx = 1, endIdx = 4 },
+            { title = "Aimbot", startIdx = 5, endIdx = 12 },
+            { title = "Visuals", startIdx = 13, endIdx = 16 },
+            { title = "Fling", startIdx = 17, endIdx = 19 },
+            { title = "Misc", startIdx = 20, endIdx = 26 },
+            { title = "Stealth", startIdx = 27, endIdx = 28 },
+            { title = "Extra", startIdx = 29, endIdx = 35 },
+        },
+        items = {
+            { type = "toggle", label = "Fly (F)", get = function() return Cfg.Fly.Enabled end, toggle = function() Cfg.Fly.Enabled = not Cfg.Fly.Enabled end },
+            { type = "slider", label = "Fly Speed", get = function() return Cfg.Fly.Speed end, set = function(v) Cfg.Fly.Speed = v end, min = 10, max = 300, step = 5 },
+            { type = "slider", label = "Fly Accel", get = function() return Cfg.Fly.Acceleration end, set = function(v) Cfg.Fly.Acceleration = v end, min = 0.02, max = 0.5, step = 0.01 },
+            { type = "toggle", label = "Noclip (V)", get = function() return Cfg.Noclip.Enabled end, toggle = function() Cfg.Noclip.Enabled = not Cfg.Noclip.Enabled end },
+            { type = "toggle", label = "Aimbot (U)", get = function() return Cfg.Aimbot.Enabled end, toggle = function() Cfg.Aimbot.Enabled = not Cfg.Aimbot.Enabled end },
+            { type = "slider", label = "Aim Smooth", get = function() return Cfg.Aimbot.Smoothness end, set = function(v) Cfg.Aimbot.Smoothness = v end, min = 0.02, max = 0.5, step = 0.01 },
+            { type = "slider", label = "Aim FOV", get = function() return Cfg.Aimbot.FOV end, set = function(v) Cfg.Aimbot.FOV = v end, min = 20, max = 400, step = 10 },
+            { type = "slider", label = "Aim Substeps", get = function() return Cfg.Aimbot.SubSteps end, set = function(v) Cfg.Aimbot.SubSteps = math.floor(v) end, min = 1, max = 10, step = 1 },
+            { type = "slider", label = "Aim Deadzone", get = function() return Cfg.Aimbot.Deadzone end, set = function(v) Cfg.Aimbot.Deadzone = v end, min = 0, max = 20, step = 1 },
+            { type = "slider", label = "Aim MaxDist", get = function() return Cfg.Aimbot.MaxDistance end, set = function(v) Cfg.Aimbot.MaxDistance = v end, min = 50, max = 1000, step = 25 },
+            { type = "toggle", label = "Aimbot FOV", get = function() return Cfg.Aimbot.ShowFOV end, toggle = function() Cfg.Aimbot.ShowFOV = not Cfg.Aimbot.ShowFOV end },
+            { type = "toggle", label = "Infinite Jump", get = function() return Cfg.InfiniteJump.Enabled end, toggle = function() Cfg.InfiniteJump.Enabled = not Cfg.InfiniteJump.Enabled end },
+            { type = "toggle", label = "ESP", get = function() return Cfg.ESP.Enabled end, toggle = function() Cfg.ESP.Enabled = not Cfg.ESP.Enabled end },
+            { type = "toggle", label = "Tracers", get = function() return Cfg.Tracers.Enabled end, toggle = function() Cfg.Tracers.Enabled = not Cfg.Tracers.Enabled end },
+            { type = "slider", label = "Tracer Width", get = function() return Cfg.Tracers.Thickness end, set = function(v) Cfg.Tracers.Thickness = v end, min = 1, max = 6, step = 0.5 },
+            { type = "cycle", label = "Tracer Style", get = function() return Cfg.Tracers.Style end, cycle = function()
+                local o = {"Top", "Bottom", "Center"}
+                local idx = 1
+                for i, v in ipairs(o) do if v == Cfg.Tracers.Style then idx = i break end end
+                Cfg.Tracers.Style = o[(idx % #o) + 1]
+            end },
+            { type = "toggle", label = "Walk Fling (G)", get = function() return Cfg.Fling.Enabled end, toggle = function() Cfg.Fling.Enabled = not Cfg.Fling.Enabled end },
+            { type = "slider", label = "Fling Power", get = function() return Cfg.Fling.Power end, set = function(v) Cfg.Fling.Power = v end, min = 50, max = 1000, step = 25 },
+            { type = "toggle", label = "Fling Touch", get = function() return Cfg.Fling.Enabled end, toggle = function() Cfg.Fling.Enabled = not Cfg.Fling.Enabled end },
+            { type = "toggle", label = "Anti-AFK", get = function() return Cfg.AntiAFK.Enabled end, toggle = function() Cfg.AntiAFK.Enabled = not Cfg.AntiAFK.Enabled end },
+            { type = "toggle", label = "Show FPS", get = function() return Cfg.ShowFPS end, toggle = function() Cfg.ShowFPS = not Cfg.ShowFPS end },
+            { type = "toggle", label = "Show Ping", get = function() return Cfg.ShowPing end, toggle = function() Cfg.ShowPing = not Cfg.ShowPing end },
+            { type = "toggle", label = "Show Players", get = function() return Cfg.ShowPlayerList end, toggle = function() Cfg.ShowPlayerList = not Cfg.ShowPlayerList end },
+            { type = "toggle", label = "Watermark", get = function() return Cfg.WatermarkVisible end, toggle = function() Cfg.WatermarkVisible = not Cfg.WatermarkVisible end },
+            { type = "toggle", label = "Hide on Tab", get = function() return Cfg.HideOnTab end, toggle = function() Cfg.HideOnTab = not Cfg.HideOnTab end },
+            { type = "cycle", label = "ESP Color", get = function() return tostring(Cfg.ESP.Preset or 1) end, cycle = function()
+                Cfg.ESP.Preset = (Cfg.ESP.Preset or 1) % #ESP_COLORS + 1
+                Cfg.ESP.FillColor = ESP_COLORS[Cfg.ESP.Preset]
+            end },
+            { type = "toggle", label = "Auto-Panic Mod", get = function() return Stealth.AutoPanicEnabled end, toggle = function() Stealth.AutoPanicEnabled = not Stealth.AutoPanicEnabled end },
+            { type = "toggle", label = "Movement Apply", get = function() return Cfg.Movement.Apply end, toggle = function() Cfg.Movement.Apply = not Cfg.Movement.Apply end },
+            { type = "slider", label = "WalkSpeed", get = function() return Cfg.Movement.WalkSpeed end, set = function(v) Cfg.Movement.WalkSpeed = v end, min = 8, max = 200, step = 1 },
+            { type = "slider", label = "JumpPower", get = function() return Cfg.Movement.JumpPower end, set = function(v) Cfg.Movement.JumpPower = v end, min = 50, max = 500, step = 5 },
+            { type = "toggle", label = "ESP Box (B)", get = function() return Cfg.ESPBox.Enabled end, toggle = function() Cfg.ESPBox.Enabled = not Cfg.ESPBox.Enabled end },
+            { type = "toggle", label = "Box Health", get = function() return Cfg.ESPBox.ShowHealth end, toggle = function() Cfg.ESPBox.ShowHealth = not Cfg.ESPBox.ShowHealth end },
+            { type = "toggle", label = "Box Name", get = function() return Cfg.ESPBox.ShowName end, toggle = function() Cfg.ESPBox.ShowName = not Cfg.ESPBox.ShowName end },
+            { type = "slider", label = "Box Thickness", get = function() return Cfg.ESPBox.Thickness end, set = function(v) Cfg.ESPBox.Thickness = v end, min = 1, max = 4, step = 0.5 },
+            { type = "toggle", label = "Bunny Hop (N)", get = function() return Cfg.BunnyHop.Enabled end, toggle = function() Cfg.BunnyHop.Enabled = not Cfg.BunnyHop.Enabled end },
+            { type = "toggle", label = "Auto Strafe (M)", get = function() return Cfg.AutoStrafe.Enabled end, toggle = function() Cfg.AutoStrafe.Enabled = not Cfg.AutoStrafe.Enabled end },
+        },
+        aimKeys = { "Aim Smooth", "Aim FOV", "Aim Substeps", "Aim Deadzone", "Aim MaxDist", "Aimbot FOV", "Aimbot (U)" },
+    }
+
+    local rows = {}
+    local secLabels = {}
+    local bg, border, title, subtitle, shadow, shadowSoft, acc1, acc2, acc3, collapse, hover
+    local watermark, fpsText, pingText, plText
+
+    local function createUI()
+        shadowSoft = Drawing.new("Square")
+        shadowSoft.Color = Color3.fromRGB(0, 0, 0)
+        shadowSoft.Filled = true
+        shadowSoft.Transparency = 0.35
+        shadow = Drawing.new("Square")
+        shadow.Color = Color3.fromRGB(0, 0, 0)
+        shadow.Filled = true
+        shadow.Transparency = 0.65
+        bg = Drawing.new("Square")
+        bg.Color = Color3.fromRGB(12, 18, 24)
+        bg.Filled = true
+        bg.Transparency = 0.94
+        acc1 = Drawing.new("Square")
+        acc1.Color = Color3.fromRGB(0, 120, 200)
+        acc1.Filled = true
+        acc1.Transparency = 1
+        acc2 = Drawing.new("Square")
+        acc2.Color = Color3.fromRGB(0, 200, 255)
+        acc2.Filled = true
+        acc2.Transparency = 1
+        acc3 = Drawing.new("Square")
+        acc3.Color = Color3.fromRGB(120, 255, 220)
+        acc3.Filled = true
+        acc3.Transparency = 1
+        border = Drawing.new("Square")
+        border.Color = Color3.fromRGB(40, 90, 110)
+        border.Filled = false
+        border.Thickness = 1
+        title = Drawing.new("Text")
+        title.Text = GUI_NAME
+        title.Color = Color3.fromRGB(180, 255, 240)
+        title.Size = 16
+        title.Outline = true
+        subtitle = Drawing.new("Text")
+        subtitle.Text = AUTHOR
+        subtitle.Color = Color3.fromRGB(100, 150, 160)
+        subtitle.Size = 10
+        subtitle.Outline = true
+        collapse = Drawing.new("Text")
+        collapse.Text = "−"
+        collapse.Color = Color3.fromRGB(180, 255, 240)
+        collapse.Size = 14
+        collapse.Outline = true
+        hover = Drawing.new("Square")
+        hover.Color = Color3.fromRGB(30, 70, 90)
+        hover.Filled = true
+        hover.Transparency = 0.55
+        for i, item in ipairs(Menu.items) do
+            local r = {}
+            r.label = Drawing.new("Text")
+            r.label.Size = 11
+            r.label.Color = Color3.fromRGB(200, 230, 240)
+            r.label.Outline = true
+            r.value = Drawing.new("Text")
+            r.value.Size = 11
+            r.value.Color = Color3.fromRGB(0, 255, 200)
+            r.value.Outline = true
+            if item.type == "slider" then
+                r.sbg = Drawing.new("Square")
+                r.sbg.Color = Color3.fromRGB(30, 45, 55)
+                r.sbg.Filled = true
+                r.sbg.Transparency = 0.9
+                r.sfill = Drawing.new("Square")
+                r.sfill.Color = Color3.fromRGB(0, 200, 255)
+                r.sfill.Filled = true
+                r.sfill.Transparency = 0.85
+                r.shand = Drawing.new("Square")
+                r.shand.Color = Color3.fromRGB(180, 255, 240)
+                r.shand.Filled = true
+                r.shand.Transparency = 1
+            end
+            rows[i] = r
+        end
+        for i, _ in ipairs(Menu.sections) do
+            local s = Drawing.new("Text")
+            s.Size = 10
+            s.Color = Color3.fromRGB(100, 170, 190)
+            s.Outline = true
+            secLabels[i] = s
+        end
+    end
+
+    if HAS_DRAWING then pcall(createUI) end
+
+    local function rowY(idx)
+        local y = Menu.y + Menu.titleH + Menu.scroll
+        for _, sec in ipairs(Menu.sections) do
+            y += Menu.sectionH
+            for i = sec.startIdx, sec.endIdx do
+                if i == idx then return y end
+                y += Menu.rowH
+            end
+        end
+        return y
+    end
+
+    local function contentH()
+        local t = Menu.titleH
+        for _, sec in ipairs(Menu.sections) do
+            t += Menu.sectionH + (sec.endIdx - sec.startIdx + 1) * Menu.rowH
+        end
+        return t + 10
+    end
+
+    local function visibleH()
+        return math.min(contentH(), getVP().Y * 0.7)
+    end
+
+    local function clampScroll()
+        local maxS = math.max(0, contentH() - visibleH())
+        if Menu.scroll > 0 then Menu.scroll = 0 end
+        if Menu.scroll < -maxS then Menu.scroll = -maxS end
+    end
+
+    local function hideAll()
+        local objs = {shadow, shadowSoft, bg, acc1, acc2, acc3, border, title, subtitle, collapse, hover, watermark, fpsText, pingText, plText, fovCircle}
+        for _, o in ipairs(objs) do if o then o.Visible = false end end
+        for _, r in pairs(rows) do
+            if r.label then r.label.Visible = false end
+            if r.value then r.value.Visible = false end
+            if r.sbg then r.sbg.Visible = false end
+            if r.sfill then r.sfill.Visible = false end
+            if r.shand then r.shand.Visible = false end
+        end
+        for _, s in pairs(secLabels) do if s then s.Visible = false end end
+        for _, l in pairs(tracers) do if l then l.Visible = false end end
+        for _, b in pairs(espBoxes) do
+            if b.box then b.box.Visible = false end
+            if b.hpBg then b.hpBg.Visible = false end
+            if b.hpFill then b.hpFill.Visible = false end
+            if b.name then b.name.Visible = false end
+        end
+        for plr, h in pairs(highlights) do
+            if h and h.Parent then h:Destroy() end
+            highlights[plr] = nil
+        end
+    end
+
+    local function saveState()
+        SavedState = {
+            Fly = Cfg.Fly.Enabled, Noclip = Cfg.Noclip.Enabled, Aimbot = Cfg.Aimbot.Enabled,
+            ESP = Cfg.ESP.Enabled, ESPBox = Cfg.ESPBox.Enabled, Tracers = Cfg.Tracers.Enabled,
+            InfiniteJump = Cfg.InfiniteJump.Enabled, Fling = Cfg.Fling.Enabled,
+            BunnyHop = Cfg.BunnyHop.Enabled, AutoStrafe = Cfg.AutoStrafe.Enabled,
+            MovementApply = Cfg.Movement.Apply, MenuVisible = Cfg.MenuVisible, WatermarkVisible = Cfg.WatermarkVisible,
+        }
+    end
+
+    local function restoreState()
+        if not SavedState then return end
+        Cfg.Fly.Enabled = SavedState.Fly
+        Cfg.Noclip.Enabled = SavedState.Noclip
+        Cfg.Aimbot.Enabled = SavedState.Aimbot
+        Cfg.ESP.Enabled = SavedState.ESP
+        Cfg.ESPBox.Enabled = SavedState.ESPBox
+        Cfg.Tracers.Enabled = SavedState.Tracers
+        Cfg.InfiniteJump.Enabled = SavedState.InfiniteJump
+        Cfg.Fling.Enabled = SavedState.Fling
+        Cfg.BunnyHop.Enabled = SavedState.BunnyHop
+        Cfg.AutoStrafe.Enabled = SavedState.AutoStrafe
+        Cfg.Movement.Apply = SavedState.MovementApply
+        Cfg.MenuVisible = SavedState.MenuVisible
+        Cfg.WatermarkVisible = SavedState.WatermarkVisible
+        SavedState = nil
+    end
+
+    local function panicFull()
+        saveState()
+        Cfg.Fly.Enabled = false stopFly()
+        Cfg.Noclip.Enabled = false
+        Cfg.Aimbot.Enabled = false
+        Cfg.ESP.Enabled = false
+        Cfg.ESPBox.Enabled = false
+        Cfg.Tracers.Enabled = false
+        Cfg.InfiniteJump.Enabled = false
+        Cfg.Fling.Enabled = false
+        Cfg.BunnyHop.Enabled = false
+        Cfg.AutoStrafe.Enabled = false
+        Cfg.Movement.Apply = false
+        local hum = getHum()
+        if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 end
+        hideAll()
+        Stealth.Active = true
+        Stealth.ReturnPending = false
+    end
+
+    local function stealthReturn()
+        if not Stealth.Active then return end
+        Stealth.Active = false
+        Stealth.ReturnPending = false
+        restoreState()
+    end
+
+    local function handlePanic()
+        local now = tick()
+        if not Stealth.Active then
+            panicFull()
+            Stealth.LastPanicTime = now
             return
         end
-        local vp = getViewport()
-        local thickness = aspectCompensate(Config.Tracers.Thickness)
-        local fromX, fromY
-        if Config.Tracers.Style == "Top" then
-            fromX, fromY = vp.X / 2, 0
-        elseif Config.Tracers.Style == "Bottom" then
-            fromX, fromY = vp.X / 2, vp.Y
+        if Stealth.ReturnPending and (now - Stealth.LastPanicTime) <= Stealth.ConfirmWindow then
+            stealthReturn()
         else
-            fromX, fromY = vp.X / 2, vp.Y / 2
+            Stealth.ReturnPending = true
+            Stealth.LastPanicTime = now
         end
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr == LP or not plr.Character then continue end
-            local root = plr.Character:FindFirstChild("HumanoidRootPart")
-            if not root then continue end
-            if not tracers[plr] then
-                local line = Drawing.new("Line")
-                line.Color = Config.Tracers.Color
-                line.Transparency = 0.9
-                tracers[plr] = line
-            end
-            local line = tracers[plr]
-            local screenPos, onScreen = Camera:WorldToViewportPoint(root.Position)
-            if onScreen then
-                line.From = Vector2.new(fromX, fromY)
-                line.To = Vector2.new(screenPos.X, screenPos.Y)
-                line.Thickness = thickness
-                line.Visible = true
-            else
-                line.Visible = false
-            end
-        end
-    end)
-end
-
-local fovCircle = nil
-if HAS_DRAWING then
-    fovCircle = Drawing.new("Circle")
-    fovCircle.Thickness = 1
-    fovCircle.Color = Color3.fromRGB(0, 255, 200)
-    fovCircle.Transparency = 0.7
-    fovCircle.NumSides = 64
-    fovCircle.Radius = Config.Aimbot.FOV
-    fovCircle.Visible = false
-end
-
-RunService.RenderStepped:Connect(function()
-    if not fovCircle then return end
-    if not CORE_ACTIVE then fovCircle.Visible = false return end
-    if Stealth.Active or not (Config.Aimbot.ShowFOV and Config.Aimbot.Enabled) then
-        fovCircle.Visible = false
-        return
     end
-    fovCircle.Position = UIS:GetMouseLocation()
-    fovCircle.Radius = aspectCompensate(Config.Aimbot.FOV)
-    fovCircle.Visible = true
-end)
 
-local function doFling(targetChar)
-    if not CORE_ACTIVE then return end
-    if not targetChar then return end
-    local hrp = targetChar:FindFirstChild("HumanoidRootPart")
-    local hum = targetChar:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum then return end
-    local myRoot = getRoot()
-    if not myRoot then return end
-    local dir = (hrp.Position - myRoot.Position)
-    if dir.Magnitude < 0.1 then dir = Vector3.new(0, 1, 0) end
-    dir = dir.Unit
-    local bv = Instance.new("BodyVelocity")
-    bv.Velocity = dir * Config.Fling.Power + Vector3.new(0, 60, 0)
-    bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-    bv.Parent = hrp
-    task.delay(0.15, function()
-        if bv and bv.Parent then bv:Destroy() end
+    local function isMod(name)
+        local l = name:lower()
+        for _, kw in ipairs(Stealth.ModeratorKeywords) do
+            if l:find(kw:lower(), 1, true) then return true end
+        end
+        return false
+    end
+
+    Players.PlayerAdded:Connect(function(plr)
+        if not Stealth.AutoPanicEnabled then return end
+        if isMod(plr.Name) or isMod(plr.DisplayName) then
+            if not Stealth.Active then panicFull() end
+        end
     end)
-end
 
-RunService.Heartbeat:Connect(function()
-    if not CORE_ACTIVE then return end
-    if Stealth.Active or not Config.Fling.Enabled then return end
-    local myRoot = getRoot()
-    if not myRoot then return end
     for _, plr in ipairs(Players:GetPlayers()) do
-        if plr == LP or not plr.Character then continue end
-        local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-        if not hrp then continue end
-        if (hrp.Position - myRoot.Position).Magnitude < 5 then
-            doFling(plr.Character)
+        if plr ~= LP and isMod(plr.Name) then
+            if not Stealth.Active then panicFull() end
+            break
         end
     end
-end)
 
-local function applyMovement()
-    if not CORE_ACTIVE then return end
-    local hum = getHumanoid()
-    if not hum then return end
-    if Config.Movement.Apply then
-        hum.WalkSpeed = Config.Movement.WalkSpeed
-        hum.JumpPower = Config.Movement.JumpPower
-    else
-        hum.WalkSpeed = 16
-        hum.JumpPower = 50
-    end
-end
-
-LP.CharacterAdded:Connect(function()
-    task.wait(0.5)
-    applyMovement()
-end)
-
-UIS.JumpRequest:Connect(function()
-    if not CORE_ACTIVE then return end
-    if Stealth.Active or not Config.InfiniteJump.Enabled then return end
-    local hum = getHumanoid()
-    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-end)
-
-RunService.Heartbeat:Connect(function()
-    if not CORE_ACTIVE then return end
-    if Stealth.Active or not Config.BunnyHop.Enabled then return end
-    local hum = getHumanoid()
-    if not hum then return end
-    if hum.FloorMaterial ~= Enum.Material.Air then
-        hum:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
-end)
-
-local strafeDir = 1
-local lastStrafeSwitch = 0
-
-RunService.Heartbeat:Connect(function()
-    if not CORE_ACTIVE then return end
-    if Stealth.Active or not Config.AutoStrafe.Enabled then return end
-    local hum = getHumanoid()
-    if not hum then return end
-    if hum.FloorMaterial ~= Enum.Material.Air then return end
-    local now = tick()
-    if now - lastStrafeSwitch < 0.15 then return end
-    lastStrafeSwitch = now
-    strafeDir = -strafeDir
-    pcall(function()
-        local vu = game:GetService("VirtualUser")
-        vu:CaptureController()
-        if strafeDir > 0 then
-            vu:KeyDown(0x44)
-            task.delay(0.1, function() vu:KeyUp(0x44) end)
-        else
-            vu:KeyDown(0x41)
-            task.delay(0.1, function() vu:KeyUp(0x41) end)
+    UIS.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode.P then handlePanic() return end
+        if Stealth.Active then return end
+        if input.KeyCode == Cfg.Fly.Key then
+            Cfg.Fly.Enabled = not Cfg.Fly.Enabled
+            if not Cfg.Fly.Enabled then stopFly() end
+        elseif input.KeyCode == Cfg.Noclip.Key then
+            Cfg.Noclip.Enabled = not Cfg.Noclip.Enabled
+        elseif input.KeyCode == Cfg.Aimbot.Key then
+            Cfg.Aimbot.Enabled = not Cfg.Aimbot.Enabled
+            if not Cfg.Aimbot.Enabled then resetAim() end
+        elseif input.KeyCode == Cfg.InfiniteJump.Key then
+            Cfg.InfiniteJump.Enabled = not Cfg.InfiniteJump.Enabled
+        elseif input.KeyCode == Cfg.Fling.Key then
+            Cfg.Fling.Enabled = not Cfg.Fling.Enabled
+        elseif input.KeyCode == Cfg.ESPBox.Key then
+            Cfg.ESPBox.Enabled = not Cfg.ESPBox.Enabled
+        elseif input.KeyCode == Cfg.BunnyHop.Key then
+            Cfg.BunnyHop.Enabled = not Cfg.BunnyHop.Enabled
+        elseif input.KeyCode == Cfg.AutoStrafe.Key then
+            Cfg.AutoStrafe.Enabled = not Cfg.AutoStrafe.Enabled
+        elseif input.KeyCode == Enum.KeyCode.H then
+            Cfg.MenuVisible = not Cfg.MenuVisible
         end
     end)
-end)
 
-task.spawn(function()
-    while true do
-        task.wait(Config.AntiAFK.Interval)
-        if Config.AntiAFK.Enabled and not Stealth.Active and CORE_ACTIVE then
-            pcall(function()
-                local vu = game:GetService("VirtualUser")
-                vu:CaptureController()
-                vu:ClickButton1(Vector2.new(math.random(100, 800), math.random(100, 600)))
-            end)
+    if HAS_DRAWING then
+        local frame = 0
+        RunService.RenderStepped:Connect(function()
+            if not bg then return end
+            if Stealth.Active or not Cfg.MenuVisible or (Cfg.HideOnTab and UIS:GetFocusedTextBox()) then
+                hideAll()
+                return
+            end
+            frame += 1
+            if frame % 2 ~= 0 then return end
+            local w = aspect(Menu.width)
+            local vh = visibleH()
+            shadowSoft.Position = Vector2.new(Menu.x + 2, Menu.y + 2)
+            shadowSoft.Size = Vector2.new(w, vh)
+            shadowSoft.Visible = true
+            shadow.Position = Vector2.new(Menu.x + 4, Menu.y + 4)
+            shadow.Size = Vector2.new(w, vh)
+            shadow.Visible = true
+            bg.Position = Vector2.new(Menu.x, Menu.y)
+            bg.Size = Vector2.new(w, vh)
+            bg.Visible = true
+            acc1.Position = Vector2.new(Menu.x, Menu.y)
+            acc1.Size = Vector2.new(w, 3)
+            acc1.Visible = true
+            acc2.Position = Vector2.new(Menu.x, Menu.y)
+            acc2.Size = Vector2.new(w * 0.7, 3)
+            acc2.Visible = true
+            acc3.Position = Vector2.new(Menu.x, Menu.y)
+            acc3.Size = Vector2.new(w * 0.35, 3)
+            acc3.Visible = true
+            border.Position = Vector2.new(Menu.x, Menu.y)
+            border.Size = Vector2.new(w, vh)
+            border.Visible = true
+            title.Position = Vector2.new(Menu.x + 10, Menu.y + 5)
+            title.Visible = true
+            subtitle.Position = Vector2.new(Menu.x + 10, Menu.y + 21)
+            subtitle.Visible = true
+            collapse.Position = Vector2.new(Menu.x + w - 20, Menu.y + 8)
+            collapse.Text = Menu.collapsed and "+" or "−"
+            collapse.Visible = true
+            if Menu.collapsed then
+                for _, r in pairs(rows) do
+                    r.label.Visible = false
+                    r.value.Visible = false
+                    if r.sbg then r.sbg.Visible = false end
+                    if r.sfill then r.sfill.Visible = false end
+                    if r.shand then r.shand.Visible = false end
+                end
+                for _, s in pairs(secLabels) do s.Visible = false end
+                hover.Visible = false
+                return
+            end
+            local y = Menu.y + Menu.titleH + Menu.scroll
+            local topClip = Menu.y + Menu.titleH
+            local botClip = Menu.y + vh
+            for si, sec in ipairs(Menu.sections) do
+                if y + Menu.sectionH > topClip and y < botClip then
+                    secLabels[si].Position = Vector2.new(Menu.x + 10, y + 2)
+                    secLabels[si].Text = "▸ " .. sec.title
+                    secLabels[si].Visible = true
+                else
+                    secLabels[si].Visible = false
+                end
+                y += Menu.sectionH
+                for i = sec.startIdx, sec.endIdx do
+                    local item = Menu.items[i]
+                    local r = rows[i]
+                    if y + Menu.rowH > topClip and y < botClip then
+                        r.label.Position = Vector2.new(Menu.x + 12, y + 5)
+                        r.label.Text = item.label
+                        r.label.Visible = true
+                        if item.type == "toggle" then
+                            local val = item.get()
+                            r.value.Position = Vector2.new(Menu.x + w - 36, y + 5)
+                            r.value.Text = val and "[X]" or "[  ]"
+                            r.value.Color = val and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(100, 120, 130)
+                            r.value.Visible = true
+                        elseif item.type == "slider" then
+                            local val = item.get()
+                            local t = math.clamp((val - item.min) / (item.max - item.min), 0, 1)
+                            local bx = Menu.x + 12
+                            local by = y + 18
+                            local bw = w - 24
+                            r.sbg.Position = Vector2.new(bx, by)
+                            r.sbg.Size = Vector2.new(bw, 3)
+                            r.sbg.Visible = true
+                            r.sfill.Position = Vector2.new(bx, by)
+                            r.sfill.Size = Vector2.new(bw * t, 3)
+                            r.sfill.Visible = true
+                            r.shand.Position = Vector2.new(bx + bw * t - 2.5, by - 2.5)
+                            r.shand.Size = Vector2.new(5, 8)
+                            r.shand.Visible = true
+                            r.value.Position = Vector2.new(Menu.x + w - 60, y + 5)
+                            r.value.Text = (item.step < 1) and string.format("%.2f", val) or tostring(math.floor(val))
+                            r.value.Color = Color3.fromRGB(0, 255, 200)
+                            r.value.Visible = true
+                        elseif item.type == "cycle" then
+                            r.value.Position = Vector2.new(Menu.x + w - 90, y + 5)
+                            r.value.Text = "◂ " .. tostring(item.get()) .. " ▸"
+                            r.value.Color = Color3.fromRGB(255, 200, 100)
+                            r.value.Visible = true
+                        end
+                    else
+                        r.label.Visible = false
+                        r.value.Visible = false
+                        if r.sbg then r.sbg.Visible = false end
+                        if r.sfill then r.sfill.Visible = false end
+                        if r.shand then r.shand.Visible = false end
+                    end
+                    y += Menu.rowH
+                end
+            end
+            local mouse = UIS:GetMouseLocation()
+            hover.Visible = false
+            if mouse.X >= Menu.x and mouse.X <= Menu.x + w and mouse.Y >= Menu.y + Menu.titleH and mouse.Y <= Menu.y + vh then
+                for i, _ in ipairs(Menu.items) do
+                    local ry = rowY(i)
+                    if mouse.Y >= ry and mouse.Y <= ry + Menu.rowH then
+                        hover.Position = Vector2.new(Menu.x + 4, ry)
+                        hover.Size = Vector2.new(w - 8, Menu.rowH)
+                        hover.Visible = true
+                        break
+                    end
+                end
+            end
+        end)
+    end
+
+    local function inRect(p, x, y, w, h)
+        return p.X >= x and p.X <= x + w and p.Y >= y and p.Y <= y + h
+    end
+
+    local function updateSlider(item, mouse)
+        local w = aspect(Menu.width)
+        local bx = Menu.x + 12
+        local bw = w - 24
+        local t = math.clamp((mouse.X - bx) / bw, 0, 1)
+        local v = item.min + (item.max - item.min) * t
+        v = math.floor((v + item.step / 2) / item.step) * item.step
+        item.set(math.clamp(v, item.min, item.max))
+    end
+
+    local function isAimLabel(label)
+        for _, k in ipairs(Menu.aimKeys) do
+            if k == label then return true end
         end
+        return false
     end
-end)
 
-local menuBg, menuBorder, menuTitle, menuSubTitle
-local menuShadow, menuShadowSoft
-local menuAccent1, menuAccent2, menuAccent3
-local menuCollapse
-local hoverBg
-local menuRows = {}
-local sectionLabels = {}
-local watermark = nil
-local fpsText, pingText, playerListText = nil, nil, nil
+    local dragging = nil
 
-local function hideAllVisuals()
-    if menuBg then menuBg.Visible = false end
-    if menuBorder then menuBorder.Visible = false end
-    if menuTitle then menuTitle.Visible = false end
-    if menuSubTitle then menuSubTitle.Visible = false end
-    if menuShadow then menuShadow.Visible = false end
-    if menuShadowSoft then menuShadowSoft.Visible = false end
-    if menuAccent1 then menuAccent1.Visible = false end
-    if menuAccent2 then menuAccent2.Visible = false end
-    if menuAccent3 then menuAccent3.Visible = false end
-    if menuCollapse then menuCollapse.Visible = false end
-    if hoverBg then hoverBg.Visible = false end
-    for _, row in pairs(menuRows) do
-        if row.label then row.label.Visible = false end
-        if row.value then row.value.Visible = false end
-        if row.sliderBg then row.sliderBg.Visible = false end
-        if row.sliderFill then row.sliderFill.Visible = false end
-        if row.sliderHandle then row.sliderHandle.Visible = false end
+    if HAS_DRAWING then
+        UIS.InputBegan:Connect(function(input, processed)
+            if processed or Stealth.Active or not Cfg.MenuVisible then return end
+            if input.UserInputType == Enum.UserInputType.MouseWheel then
+                local m = UIS:GetMouseLocation()
+                local w = aspect(Menu.width)
+                local vh = visibleH()
+                if inRect(m, Menu.x, Menu.y, w, vh) then
+                    Menu.scroll = Menu.scroll + input.Position.Z * 30
+                    clampScroll()
+                end
+                return
+            end
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+            local m = UIS:GetMouseLocation()
+            local w = aspect(Menu.width)
+            local vh = visibleH()
+            if inRect(m, Menu.x + w - 24, Menu.y + 4, 20, 20) then
+                Menu.collapsed = not Menu.collapsed
+                return
+            end
+            if Menu.collapsed then return end
+            if m.Y < Menu.y + Menu.titleH or m.Y > Menu.y + vh then return end
+            for i, item in ipairs(Menu.items) do
+                local y = rowY(i)
+                if inRect(m, Menu.x, y, w, Menu.rowH) then
+                    if item.type == "toggle" then
+                        item.toggle()
+                        if isAimLabel(item.label) then resetAim() end
+                    elseif item.type == "slider" then
+                        updateSlider(item, m)
+                        dragging = item
+                        if isAimLabel(item.label) then resetAim() end
+                    elseif item.type == "cycle" then
+                        item.cycle()
+                    end
+                    return
+                end
+            end
+        end)
+
+        UIS.InputChanged:Connect(function(input, processed)
+            if processed or Stealth.Active or not dragging then return end
+            if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+            updateSlider(dragging, UIS:GetMouseLocation())
+            if isAimLabel(dragging.label) then resetAim() end
+        end)
+
+        UIS.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                dragging = nil
+            end
+        end)
     end
-    for _, sec in pairs(sectionLabels) do if sec then sec.Visible = false end end
-    if fovCircle then fovCircle.Visible = false end
-    for _, l in pairs(tracers) do if l then l.Visible = false end end
-    for _, b in pairs(espBoxes) do
-        if b.box then b.box.Visible = false end
-        if b.healthBg then b.healthBg.Visible = false end
-        if b.healthFill then b.healthFill.Visible = false end
-        if b.name then b.name.Visible = false end
+
+    if HAS_DRAWING then
+        watermark = Drawing.new("Text")
+        watermark.Text = AUTHOR .. " | " .. GUI_NAME .. " | P=Panic"
+        watermark.Size = 13
+        watermark.Color = Color3.fromRGB(180, 255, 240)
+        watermark.Outline = true
+        watermark.Visible = true
+        fpsText = Drawing.new("Text")
+        fpsText.Size = 12
+        fpsText.Color = Color3.fromRGB(150, 220, 230)
+        fpsText.Outline = true
+        fpsText.Visible = true
+        pingText = Drawing.new("Text")
+        pingText.Size = 12
+        pingText.Color = Color3.fromRGB(150, 220, 230)
+        pingText.Outline = true
+        pingText.Visible = true
+        plText = Drawing.new("Text")
+        plText.Size = 11
+        plText.Color = Color3.fromRGB(150, 220, 230)
+        plText.Outline = true
+        plText.Visible = true
     end
-    for plr, h in pairs(highlights) do
-        if h and h.Parent then h:Destroy() end
-        highlights[plr] = nil
-    end
-    if watermark then watermark.Visible = false end
-    if fpsText then fpsText.Visible = false end
-    if pingText then pingText.Visible = false end
-    if playerListText then playerListText.Visible = false end
+
+    local statFrame = 0
+    local lastFps = tick()
+    local fpsCount = 0
+    RunService.RenderStepped:Connect(function()
+        if not watermark then return end
+        statFrame += 1
+        fpsCount += 1
+        if statFrame % 15 ~= 0 then return end
+        local vp = getVP()
+        local sc = aspect(1)
+        watermark.Visible = not (Stealth.Active or not Cfg.WatermarkVisible)
+        if watermark.Visible then
+            watermark.Position = Vector2.new(10 * sc, vp.Y - 28 * sc)
+        end
+        if fpsText then
+            if Stealth.Active or not Cfg.ShowFPS then
+                fpsText.Visible = false
+            else
+                local now = tick()
+                local fps = fpsCount / math.max(now - lastFps, 0.001)
+                lastFps = now
+                fpsCount = 0
+                fpsText.Position = Vector2.new(10 * sc, 10 * sc)
+                fpsText.Text = "FPS: " .. tostring(math.floor(fps))
+                fpsText.Visible = true
+            end
+        end
+        if pingText then
+            if Stealth.Active or not Cfg.ShowPing then
+                pingText.Visible = false
+            else
+                local p = 0
+                pcall(function() p = Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+                pingText.Position = Vector2.new(10 * sc, 26 * sc)
+                pingText.Text = "Ping: " .. tostring(math.floor(p)) .. " ms"
+                pingText.Visible = true
+            end
+        end
+        if plText then
+            if Stealth.Active or not Cfg.ShowPlayerList then
+                plText.Visible = false
+            else
+                local lines = {}
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+                    local hp = hum and math.floor(hum.Health) or 0
+                    table.insert(lines, plr.Name .. " [" .. tostring(hp) .. "]")
+                end
+                plText.Position = Vector2.new(vp.X - 180 * sc, 10 * sc)
+                plText.Text = table.concat(lines, "\n")
+                plText.Visible = true
+            end
+        end
+    end)
 end
 
-local function saveState()
-    SavedState = {
-        Fly = Config.Fly.Enabled, Noclip = Config.Noclip.Enabled,
-        Aimbot = Config.Aimbot.Enabled, ESP = Config.ESP.Enabled,
-        ESPBox = Config.ESPBox.Enabled, Tracers = Config.Tracers.Enabled,
-        InfiniteJump = Config.InfiniteJump.Enabled, Fling = Config.Fling.Enabled,
-        BunnyHop = Config.BunnyHop.Enabled, AutoStrafe = Config.AutoStrafe.Enabled,
-        MovementApply = Config.Movement.Apply, MenuVisible = Config.MenuVisible,
-        WatermarkVisible = Config.WatermarkVisible,
-    }
-end
-
-local function restoreState()
-    if not SavedState then return end
-    Config.Fly.Enabled = SavedState.Fly
-    Config.Noclip.Enabled = SavedState.Noclip
-    Config.Aimbot.Enabled = SavedState.Aimbot
-    Config.ESP.Enabled = SavedState.ESP
-    Config.ESPBox.Enabled = SavedState.ESPBox
-    Config.Tracers.Enabled = SavedState.Tracers
-    Config.InfiniteJump.Enabled = SavedState.InfiniteJump
-    Config.Fling.Enabled = SavedState.Fling
-    Config.BunnyHop.Enabled = SavedState.BunnyHop
-    Config.AutoStrafe.Enabled = SavedState.AutoStrafe
-    Config.Movement.Apply = SavedState.MovementApply
-    Config.MenuVisible = SavedState.MenuVisible
-    Config.WatermarkVisible = SavedState.WatermarkVisible
-    SavedState = nil
-end
-
-local function panicFull()
-    saveState()
-    Config.Fly.Enabled = false stopFly()
-    Config.Noclip.Enabled = false
-    Config.Aimbot.Enabled = false
-    Config.ESP.Enabled = false
-    Config.ESPBox.Enabled = false
-    Config.Tracers.Enabled = false
-    Config.InfiniteJump.Enabled = false
-    Config.Fling.Enabled = false
-    Config.BunnyHop.Enabled = false
-    Config.AutoStrafe.Enabled = false
-    Config.Movement.Apply = false
-    local hum = getHumanoid()
-    if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 end
-    hideAllVisuals()
-    Stealth.Active = true
-    Stealth.ReturnPending = false
-end
-
-local function stealthReturn()
-    if not Stealth.Active then return end
-    Stealth.Active = false
-    Stealth.ReturnPending = false
-    restoreState()
-end
-
-local function handlePanicKey()
-    local now = tick()
-    if not Stealth.Active then
-        panicFull() Stealth.LastPanicTime = now return
-    end
-    if Stealth.ReturnPending and (now - Stealth.LastPanicTime) <= Stealth.ConfirmWindow then
-        stealthReturn()
-    else
-        Stealth.ReturnPending = true
-        Stealth.LastPanicTime = now
-    end
-end
-
-local function isModeratorName(name)
-    local lower = name:lower()
-    for _, kw in ipairs(Stealth.ModeratorKeywords) do
-        if lower:find(kw:lower(), 1, true) then return true end
-    end
-    return false
-end
-
-Players.PlayerAdded:Connect(function(plr)
-    if not Stealth.AutoPanicEnabled then return end
-    if isModeratorName(plr.Name) or isModerator
+main()
+print("[doza] loaded")
