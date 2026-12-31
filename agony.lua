@@ -3,12 +3,14 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local Workspace = workspace
 local Stats = game:GetService("Stats")
-
+local SPLASH_IMAGE_ID = "rbxassetid://139187815037037"
 local LP = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local AUTHOR = "made levychess"
-local GUI_NAME = "levchik"
+local GUI_NAME = "doza"
 local CORE_ACTIVE = true
+
+local SPLASH_DURATION = 2.5
 
 local HAS_DRAWING = (Drawing ~= nil and Drawing.new ~= nil)
 local HAS_MOUSE = (mousemoverel ~= nil)
@@ -21,9 +23,9 @@ local Config = {
         Key = Enum.KeyCode.U, ShowFOV = true, SubSteps = 6, Deadzone = 3,
         MaxDistance = 500,
     },
-    ESP = { Enabled = true, FillColor = Color3.fromRGB(0, 255, 100), OutlineColor = Color3.fromRGB(255, 255, 255), FillTransparency = 0.6, Preset = 1 },
-    ESPBox = { Enabled = false, Key = Enum.KeyCode.B, Color = Color3.fromRGB(0, 255, 100), Thickness = 1, ShowHealth = true, ShowName = true },
-    Tracers = { Enabled = true, Color = Color3.fromRGB(255, 80, 80), Thickness = 2, Style = "Top" },
+    ESP = { Enabled = true, FillColor = Color3.fromRGB(0, 255, 200), OutlineColor = Color3.fromRGB(255, 255, 255), FillTransparency = 0.6, Preset = 1 },
+    ESPBox = { Enabled = false, Key = Enum.KeyCode.B, Color = Color3.fromRGB(0, 255, 200), Thickness = 1, ShowHealth = true, ShowName = true },
+    Tracers = { Enabled = true, Color = Color3.fromRGB(255, 100, 100), Thickness = 2, Style = "Top" },
     Fling = { Enabled = false, Power = 250, Key = Enum.KeyCode.G },
     Movement = { WalkSpeed = 16, JumpPower = 50, Apply = false },
     InfiniteJump = { Enabled = false, Key = Enum.KeyCode.J },
@@ -64,12 +66,66 @@ local function aspectCompensate(v)
 end
 
 local ESP_COLORS = {
-    Color3.fromRGB(0, 255, 100),
+    Color3.fromRGB(0, 255, 200),
     Color3.fromRGB(255, 80, 80),
     Color3.fromRGB(80, 160, 255),
     Color3.fromRGB(255, 255, 80),
     Color3.fromRGB(255, 80, 255),
 }
+
+local splashGui = nil
+
+local function showSplash()
+    pcall(function()
+        local parent = game:GetService("CoreGui")
+        if not parent then parent = LP:WaitForChild("PlayerGui") end
+        splashGui = Instance.new("ScreenGui")
+        splashGui.Name = "dozaSplash"
+        splashGui.IgnoreGuiInset = true
+        splashGui.DisplayOrder = 999999
+        splashGui.Parent = parent
+        local frame = Instance.new("Frame")
+        frame.Size = UDim2.new(0, 260, 0, 300)
+        frame.AnchorPoint = Vector2.new(0.5, 0.5)
+        frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+        frame.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
+        frame.BackgroundTransparency = 0.15
+        frame.BorderSizePixel = 0
+        frame.Parent = splashGui
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 16)
+        corner.Parent = frame
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(0, 255, 200)
+        stroke.Thickness = 1.5
+        stroke.Transparency = 0.2
+        stroke.Parent = frame
+        local img = Instance.new("ImageLabel")
+        img.Size = UDim2.new(1, -24, 1, -60)
+        img.Position = UDim2.new(0, 12, 0, 12)
+        img.BackgroundTransparency = 1
+        img.Image = SPLASH_IMAGE_ID
+        img.ScaleType = Enum.ScaleType.Fit
+        img.Parent = frame
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(1, 0, 0, 30)
+        label.Position = UDim2.new(0, 0, 1, -40)
+        label.BackgroundTransparency = 1
+        label.Text = "doza"
+        label.TextColor3 = Color3.fromRGB(0, 255, 200)
+        label.Font = Enum.Font.GothamBold
+        label.TextSize = 18
+        label.Parent = frame
+        task.delay(SPLASH_DURATION, function()
+            if splashGui then
+                splashGui:Destroy()
+                splashGui = nil
+            end
+        end)
+    end)
+end
+
+showSplash()
 
 local flyVel, flyAtt, flyAlign
 local currentFlyVelocity = Vector3.zero
@@ -162,7 +218,6 @@ end
 local function getTarget()
     local now = tick()
     local myRoot = getRoot()
-
     if targetCache.target and (now - targetCache.time) < 0.08 then
         local hum = targetCache.target.Parent and targetCache.target.Parent:FindFirstChildOfClass("Humanoid")
         if isTargetValid(targetCache.target, hum) then
@@ -172,10 +227,8 @@ local function getTarget()
         end
         targetCache.target = nil
     end
-
     local mousePos = UIS:GetMouseLocation()
     local best, bestDist = nil, Config.Aimbot.FOV
-
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr == LP or not plr.Character then continue end
         local part = plr.Character:FindFirstChild(Config.Aimbot.Part)
@@ -187,7 +240,6 @@ local function getTarget()
         local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
         if dist < bestDist then bestDist = dist best = part end
     end
-
     targetCache.target = best
     targetCache.time = now
     return best
@@ -322,7 +374,6 @@ if HAS_DRAWING then
                 end
                 continue
             end
-
             local top, bottom = getBoxCorners(hrp)
             local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
             local anyVisible = false
@@ -341,7 +392,6 @@ if HAS_DRAWING then
                     if y > maxY then maxY = y end
                 end
             end
-
             if not espBoxes[plr] then
                 local b = {}
                 b.box = Drawing.new("Square")
@@ -357,22 +407,19 @@ if HAS_DRAWING then
                 b.healthFill.Filled = true
                 b.healthFill.Transparency = 1
                 b.name = Drawing.new("Text")
-                b.name.Size = 13
+                b.name.Size = 12
                 b.name.Color = Color3.fromRGB(255, 255, 255)
                 b.name.Outline = true
                 b.name.Center = true
                 espBoxes[plr] = b
             end
-
             local b = espBoxes[plr]
             local boxW = math.max(maxX - minX, 2)
             local boxH = math.max(maxY - minY, 2)
-
             if anyVisible and boxW < 2000 and boxH < 2000 then
                 b.box.Position = Vector2.new(minX, minY)
                 b.box.Size = Vector2.new(boxW, boxH)
                 b.box.Visible = true
-
                 if Config.ESPBox.ShowHealth then
                     local hp = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
                     local barW = 3
@@ -388,9 +435,8 @@ if HAS_DRAWING then
                     b.healthBg.Visible = false
                     b.healthFill.Visible = false
                 end
-
                 if Config.ESPBox.ShowName then
-                    b.name.Position = Vector2.new(minX + boxW / 2, minY - 18)
+                    b.name.Position = Vector2.new(minX + boxW / 2, minY - 16)
                     b.name.Text = plr.Name
                     b.name.Visible = true
                 else
@@ -453,7 +499,7 @@ local fovCircle = nil
 if HAS_DRAWING then
     fovCircle = Drawing.new("Circle")
     fovCircle.Thickness = 1
-    fovCircle.Color = Color3.fromRGB(255, 255, 255)
+    fovCircle.Color = Color3.fromRGB(0, 255, 200)
     fovCircle.Transparency = 0.7
     fovCircle.NumSides = 64
     fovCircle.Radius = Config.Aimbot.FOV
@@ -709,496 +755,4 @@ end
 
 Players.PlayerAdded:Connect(function(plr)
     if not Stealth.AutoPanicEnabled then return end
-    if isModeratorName(plr.Name) or isModeratorName(plr.DisplayName) then
-        if not Stealth.Active then panicFull() end
-    end
-end)
-
-for _, plr in ipairs(Players:GetPlayers()) do
-    if plr ~= LP and isModeratorName(plr.Name) then
-        if not Stealth.Active then panicFull() end
-        break
-    end
-end
-
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == Enum.KeyCode.P then handlePanicKey() return end
-    if Stealth.Active then return end
-    if input.KeyCode == Config.Fly.Key then
-        Config.Fly.Enabled = not Config.Fly.Enabled
-        if not Config.Fly.Enabled then stopFly() end
-    elseif input.KeyCode == Config.Noclip.Key then
-        Config.Noclip.Enabled = not Config.Noclip.Enabled
-    elseif input.KeyCode == Config.Aimbot.Key then
-        Config.Aimbot.Enabled = not Config.Aimbot.Enabled
-        if not Config.Aimbot.Enabled then resetAimState() end
-    elseif input.KeyCode == Config.InfiniteJump.Key then
-        Config.InfiniteJump.Enabled = not Config.InfiniteJump.Enabled
-    elseif input.KeyCode == Config.Fling.Key then
-        Config.Fling.Enabled = not Config.Fling.Enabled
-    elseif input.KeyCode == Config.ESPBox.Key then
-        Config.ESPBox.Enabled = not Config.ESPBox.Enabled
-    elseif input.KeyCode == Config.BunnyHop.Key then
-        Config.BunnyHop.Enabled = not Config.BunnyHop.Enabled
-    elseif input.KeyCode == Config.AutoStrafe.Key then
-        Config.AutoStrafe.Enabled = not Config.AutoStrafe.Enabled
-    elseif input.KeyCode == Enum.KeyCode.H then
-        Config.MenuVisible = not Config.MenuVisible
-    end
-end)
-
-local Menu = {
-    x = 20, y = 20, width = 320, titleH = 40, sectionH = 22, rowH = 28,
-    collapsed = false,
-    sections = {
-        { title = "Movement", startIdx = 1,  endIdx = 4  },
-        { title = "Aimbot",   startIdx = 5,  endIdx = 12 },
-        { title = "Visuals",  startIdx = 13, endIdx = 16 },
-        { title = "Fling",    startIdx = 17, endIdx = 19 },
-        { title = "Misc",     startIdx = 20, endIdx = 26 },
-        { title = "Stealth",  startIdx = 27, endIdx = 28 },
-        { title = "Extra",    startIdx = 29, endIdx = 35 },
-    },
-    items = {
-        { type = "toggle", label = "Fly (F)",        get = function() return Config.Fly.Enabled end,    toggle = function() Config.Fly.Enabled = not Config.Fly.Enabled end },
-        { type = "slider", label = "Fly Speed",      get = function() return Config.Fly.Speed end,      set = function(v) Config.Fly.Speed = v end,    min = 10,  max = 300, step = 5 },
-        { type = "slider", label = "Fly Accel",      get = function() return Config.Fly.Acceleration end, set = function(v) Config.Fly.Acceleration = v end, min = 0.02, max = 0.5, step = 0.01 },
-        { type = "toggle", label = "Noclip (V)",     get = function() return Config.Noclip.Enabled end, toggle = function() Config.Noclip.Enabled = not Config.Noclip.Enabled end },
-        { type = "toggle", label = "Aimbot (U)",     get = function() return Config.Aimbot.Enabled end, toggle = function() Config.Aimbot.Enabled = not Config.Aimbot.Enabled end },
-        { type = "slider", label = "Aim Smooth",     get = function() return Config.Aimbot.Smoothness end, set = function(v) Config.Aimbot.Smoothness = v end, min = 0.02, max = 0.5, step = 0.01 },
-        { type = "slider", label = "Aim FOV",        get = function() return Config.Aimbot.FOV end,     set = function(v) Config.Aimbot.FOV = v end,   min = 20, max = 400, step = 10 },
-        { type = "slider", label = "Aim Substeps",   get = function() return Config.Aimbot.SubSteps end, set = function(v) Config.Aimbot.SubSteps = math.floor(v) end, min = 1, max = 10, step = 1 },
-        { type = "slider", label = "Aim Deadzone",   get = function() return Config.Aimbot.Deadzone end, set = function(v) Config.Aimbot.Deadzone = v end, min = 0, max = 20, step = 1 },
-        { type = "slider", label = "Aim MaxDist",    get = function() return Config.Aimbot.MaxDistance end, set = function(v) Config.Aimbot.MaxDistance = v end, min = 50, max = 1000, step = 25 },
-        { type = "toggle", label = "Aimbot FOV",     get = function() return Config.Aimbot.ShowFOV end, toggle = function() Config.Aimbot.ShowFOV = not Config.Aimbot.ShowFOV end },
-        { type = "toggle", label = "Infinite Jump",  get = function() return Config.InfiniteJump.Enabled end, toggle = function() Config.InfiniteJump.Enabled = not Config.InfiniteJump.Enabled end },
-        { type = "toggle", label = "ESP",            get = function() return Config.ESP.Enabled end,    toggle = function() Config.ESP.Enabled = not Config.ESP.Enabled end },
-        { type = "toggle", label = "Tracers",        get = function() return Config.Tracers.Enabled end, toggle = function() Config.Tracers.Enabled = not Config.Tracers.Enabled end },
-        { type = "slider", label = "Tracer Width",   get = function() return Config.Tracers.Thickness end, set = function(v) Config.Tracers.Thickness = v end, min = 1, max = 6, step = 0.5 },
-        { type = "cycle",  label = "Tracer Style",   get = function() return Config.Tracers.Style end, cycle = function()
-            local order = {"Top", "Bottom", "Center"}
-            local idx = 1
-            for i, v in ipairs(order) do if v == Config.Tracers.Style then idx = i break end end
-            Config.Tracers.Style = order[(idx % #order) + 1]
-        end },
-        { type = "toggle", label = "Walk Fling (G)", get = function() return Config.Fling.Enabled end,   toggle = function() Config.Fling.Enabled = not Config.Fling.Enabled end },
-        { type = "slider", label = "Fling Power",    get = function() return Config.Fling.Power end,    set = function(v) Config.Fling.Power = v end,  min = 50, max = 1000, step = 25 },
-        { type = "toggle", label = "Fling Touch",    get = function() return Config.Fling.Enabled end,   toggle = function() Config.Fling.Enabled = not Config.Fling.Enabled end },
-        { type = "toggle", label = "Anti-AFK",       get = function() return Config.AntiAFK.Enabled end, toggle = function() Config.AntiAFK.Enabled = not Config.AntiAFK.Enabled end },
-        { type = "toggle", label = "Show FPS",       get = function() return Config.ShowFPS end,        toggle = function() Config.ShowFPS = not Config.ShowFPS end },
-        { type = "toggle", label = "Show Ping",      get = function() return Config.ShowPing end,       toggle = function() Config.ShowPing = not Config.ShowPing end },
-        { type = "toggle", label = "Show Players",   get = function() return Config.ShowPlayerList end, toggle = function() Config.ShowPlayerList = not Config.ShowPlayerList end },
-        { type = "toggle", label = "Watermark",      get = function() return Config.WatermarkVisible end, toggle = function() Config.WatermarkVisible = not Config.WatermarkVisible end },
-        { type = "toggle", label = "Hide on Tab",    get = function() return Config.HideOnTab end,       toggle = function() Config.HideOnTab = not Config.HideOnTab end },
-        { type = "cycle",  label = "ESP Color",      get = function() return tostring(Config.ESP.Preset or 1) end, cycle = function()
-            Config.ESP.Preset = (Config.ESP.Preset or 1) % #ESP_COLORS + 1
-            Config.ESP.FillColor = ESP_COLORS[Config.ESP.Preset]
-        end },
-        { type = "toggle", label = "Auto-Panic Mod", get = function() return Stealth.AutoPanicEnabled end, toggle = function() Stealth.AutoPanicEnabled = not Stealth.AutoPanicEnabled end },
-        { type = "toggle", label = "Movement Apply", get = function() return Config.Movement.Apply end, toggle = function() Config.Movement.Apply = not Config.Movement.Apply end },
-        { type = "slider", label = "WalkSpeed",      get = function() return Config.Movement.WalkSpeed end, set = function(v) Config.Movement.WalkSpeed = v end, min = 8, max = 200, step = 1 },
-        { type = "slider", label = "JumpPower",      get = function() return Config.Movement.JumpPower end, set = function(v) Config.Movement.JumpPower = v end, min = 50, max = 500, step = 5 },
-        { type = "toggle", label = "ESP Box (B)",    get = function() return Config.ESPBox.Enabled end, toggle = function() Config.ESPBox.Enabled = not Config.ESPBox.Enabled end },
-        { type = "toggle", label = "Box Health",     get = function() return Config.ESPBox.ShowHealth end, toggle = function() Config.ESPBox.ShowHealth = not Config.ESPBox.ShowHealth end },
-        { type = "toggle", label = "Box Name",       get = function() return Config.ESPBox.ShowName end, toggle = function() Config.ESPBox.ShowName = not Config.ESPBox.ShowName end },
-        { type = "slider", label = "Box Thickness",  get = function() return Config.ESPBox.Thickness end, set = function(v) Config.ESPBox.Thickness = v end, min = 1, max = 4, step = 0.5 },
-        { type = "toggle", label = "Bunny Hop (N)",  get = function() return Config.BunnyHop.Enabled end, toggle = function() Config.BunnyHop.Enabled = not Config.BunnyHop.Enabled end },
-        { type = "toggle", label = "Auto Strafe (M)", get = function() return Config.AutoStrafe.Enabled end, toggle = function() Config.AutoStrafe.Enabled = not Config.AutoStrafe.Enabled end },
-    },
-    aimKeys = { "Aim Smooth", "Aim FOV", "Aim Substeps", "Aim Deadzone", "Aim MaxDist", "Aimbot FOV", "Aimbot (U)" },
-}
-
-local function createMenu()
-    if not HAS_DRAWING then return end
-    menuShadowSoft = Drawing.new("Square")
-    menuShadowSoft.Color = Color3.fromRGB(0, 0, 0)
-    menuShadowSoft.Filled = true
-    menuShadowSoft.Transparency = 0.35
-    menuShadow = Drawing.new("Square")
-    menuShadow.Color = Color3.fromRGB(0, 0, 0)
-    menuShadow.Filled = true
-    menuShadow.Transparency = 0.65
-    menuBg = Drawing.new("Square")
-    menuBg.Color = Color3.fromRGB(18, 18, 24)
-    menuBg.Filled = true
-    menuBg.Transparency = 0.94
-    menuAccent1 = Drawing.new("Square")
-    menuAccent1.Color = Color3.fromRGB(90, 60, 220)
-    menuAccent1.Filled = true
-    menuAccent1.Transparency = 1
-    menuAccent2 = Drawing.new("Square")
-    menuAccent2.Color = Color3.fromRGB(140, 90, 255)
-    menuAccent2.Filled = true
-    menuAccent2.Transparency = 1
-    menuAccent3 = Drawing.new("Square")
-    menuAccent3.Color = Color3.fromRGB(180, 130, 255)
-    menuAccent3.Filled = true
-    menuAccent3.Transparency = 1
-    menuBorder = Drawing.new("Square")
-    menuBorder.Color = Color3.fromRGB(70, 70, 95)
-    menuBorder.Filled = false
-    menuBorder.Thickness = 1
-    menuTitle = Drawing.new("Text")
-    menuTitle.Text = GUI_NAME
-    menuTitle.Color = Color3.fromRGB(255, 255, 255)
-    menuTitle.Size = 20
-    menuTitle.Center = false
-    menuTitle.Outline = true
-    menuSubTitle = Drawing.new("Text")
-    menuSubTitle.Text = AUTHOR
-    menuSubTitle.Color = Color3.fromRGB(150, 150, 170)
-    menuSubTitle.Size = 11
-    menuSubTitle.Center = false
-    menuSubTitle.Outline = true
-    menuCollapse = Drawing.new("Text")
-    menuCollapse.Text = "−"
-    menuCollapse.Color = Color3.fromRGB(200, 200, 220)
-    menuCollapse.Size = 18
-    menuCollapse.Center = false
-    menuCollapse.Outline = true
-    hoverBg = Drawing.new("Square")
-    hoverBg.Color = Color3.fromRGB(60, 55, 90)
-    hoverBg.Filled = true
-    hoverBg.Transparency = 0.55
-    for i, item in ipairs(Menu.items) do
-        local row = {}
-        row.label = Drawing.new("Text")
-        row.label.Size = 13
-        row.label.Color = Color3.fromRGB(220, 220, 230)
-        row.label.Center = false
-        row.label.Outline = true
-        row.value = Drawing.new("Text")
-        row.value.Size = 13
-        row.value.Color = Color3.fromRGB(0, 255, 150)
-        row.value.Center = false
-        row.value.Outline = true
-        if item.type == "slider" then
-            row.sliderBg = Drawing.new("Square")
-            row.sliderBg.Color = Color3.fromRGB(45, 45, 55)
-            row.sliderBg.Filled = true
-            row.sliderBg.Transparency = 0.9
-            row.sliderFill = Drawing.new("Square")
-            row.sliderFill.Color = Color3.fromRGB(120, 80, 255)
-            row.sliderFill.Filled = true
-            row.sliderFill.Transparency = 0.85
-            row.sliderHandle = Drawing.new("Square")
-            row.sliderHandle.Color = Color3.fromRGB(255, 255, 255)
-            row.sliderHandle.Filled = true
-            row.sliderHandle.Transparency = 1
-        end
-        menuRows[i] = row
-    end
-    for i, _ in ipairs(Menu.sections) do
-        local s = Drawing.new("Text")
-        s.Size = 11
-        s.Color = Color3.fromRGB(140, 140, 170)
-        s.Center = false
-        s.Outline = true
-        sectionLabels[i] = s
-    end
-end
-
-if HAS_DRAWING then
-    pcall(createMenu)
-end
-
-local function getRowY(index)
-    local y = Menu.y + Menu.titleH
-    for _, sec in ipairs(Menu.sections) do
-        y += Menu.sectionH
-        for i = sec.startIdx, sec.endIdx do
-            if i == index then return y end
-            y += Menu.rowH
-        end
-    end
-    return y
-end
-
-local function getMenuHeight()
-    if Menu.collapsed then return Menu.titleH end
-    local total = Menu.titleH
-    for _, sec in ipairs(Menu.sections) do
-        total += Menu.sectionH
-        total += (sec.endIdx - sec.startIdx + 1) * Menu.rowH
-    end
-    total += 10
-    return total
-end
-
-if HAS_DRAWING then
-    local guiFrame = 0
-    RunService.RenderStepped:Connect(function()
-        if not menuBg then return end
-        if Stealth.Active or not Config.MenuVisible or (Config.HideOnTab and UIS:GetFocusedTextBox()) then
-            hideAllVisuals()
-            return
-        end
-        guiFrame += 1
-        if guiFrame % 2 ~= 0 then return end
-        local totalH = getMenuHeight()
-        local w = aspectCompensate(Menu.width)
-        menuShadowSoft.Position = Vector2.new(Menu.x + 2, Menu.y + 2)
-        menuShadowSoft.Size = Vector2.new(w, totalH)
-        menuShadowSoft.Visible = true
-        menuShadow.Position = Vector2.new(Menu.x + 4, Menu.y + 4)
-        menuShadow.Size = Vector2.new(w, totalH)
-        menuShadow.Visible = true
-        menuBg.Position = Vector2.new(Menu.x, Menu.y)
-        menuBg.Size = Vector2.new(w, totalH)
-        menuBg.Visible = true
-        menuAccent1.Position = Vector2.new(Menu.x, Menu.y)
-        menuAccent1.Size = Vector2.new(w, 3)
-        menuAccent1.Visible = true
-        menuAccent2.Position = Vector2.new(Menu.x, Menu.y)
-        menuAccent2.Size = Vector2.new(w * 0.7, 3)
-        menuAccent2.Visible = true
-        menuAccent3.Position = Vector2.new(Menu.x, Menu.y)
-        menuAccent3.Size = Vector2.new(w * 0.35, 3)
-        menuAccent3.Visible = true
-        menuBorder.Position = Vector2.new(Menu.x, Menu.y)
-        menuBorder.Size = Vector2.new(w, totalH)
-        menuBorder.Visible = true
-        menuTitle.Position = Vector2.new(Menu.x + 12, Menu.y + 6)
-        menuTitle.Visible = true
-        menuSubTitle.Position = Vector2.new(Menu.x + 12, Menu.y + 26)
-        menuSubTitle.Visible = true
-        menuCollapse.Position = Vector2.new(Menu.x + w - 24, Menu.y + 10)
-        menuCollapse.Text = Menu.collapsed and "+" or "−"
-        menuCollapse.Visible = true
-        if Menu.collapsed then
-            for i, row in ipairs(menuRows) do
-                row.label.Visible = false
-                row.value.Visible = false
-                if row.sliderBg then
-                    row.sliderBg.Visible = false
-                    row.sliderFill.Visible = false
-                    row.sliderHandle.Visible = false
-                end
-            end
-            for i, sec in ipairs(sectionLabels) do sec.Visible = false end
-            hoverBg.Visible = false
-            return
-        end
-        local y = Menu.y + Menu.titleH
-        for si, sec in ipairs(Menu.sections) do
-            sectionLabels[si].Position = Vector2.new(Menu.x + 12, y + 3)
-            sectionLabels[si].Text = "▸ " .. sec.title
-            sectionLabels[si].Visible = true
-            y += Menu.sectionH
-            for i = sec.startIdx, sec.endIdx do
-                local item = Menu.items[i]
-                local row = menuRows[i]
-                row.label.Position = Vector2.new(Menu.x + 14, y + 6)
-                row.label.Text = item.label
-                row.label.Visible = true
-                if item.type == "toggle" then
-                    local val = item.get()
-                    row.value.Position = Vector2.new(Menu.x + w - 44, y + 6)
-                    row.value.Text = val and "[X]" or "[  ]"
-                    row.value.Color = val and Color3.fromRGB(0, 255, 150) or Color3.fromRGB(120, 120, 130)
-                    row.value.Visible = true
-                elseif item.type == "slider" then
-                    local val = item.get()
-                    local t = math.clamp((val - item.min) / (item.max - item.min), 0, 1)
-                    local barX = Menu.x + 14
-                    local barY = y + 22
-                    local barW = w - 28
-                    local barH = 4
-                    row.sliderBg.Position = Vector2.new(barX, barY)
-                    row.sliderBg.Size = Vector2.new(barW, barH)
-                    row.sliderBg.Visible = true
-                    row.sliderFill.Position = Vector2.new(barX, barY)
-                    row.sliderFill.Size = Vector2.new(barW * t, barH)
-                    row.sliderFill.Visible = true
-                    row.sliderHandle.Position = Vector2.new(barX + barW * t - 3, barY - 3)
-                    row.sliderHandle.Size = Vector2.new(6, 10)
-                    row.sliderHandle.Visible = true
-                    row.value.Position = Vector2.new(Menu.x + w - 80, y + 6)
-                    local valStr = (item.step < 1) and string.format("%.2f", val) or tostring(math.floor(val))
-                    row.value.Text = valStr
-                    row.value.Color = Color3.fromRGB(0, 255, 150)
-                    row.value.Visible = true
-                elseif item.type == "cycle" then
-                    row.value.Position = Vector2.new(Menu.x + w - 110, y + 6)
-                    row.value.Text = "◂ " .. tostring(item.get()) .. " ▸"
-                    row.value.Color = Color3.fromRGB(255, 200, 100)
-                    row.value.Visible = true
-                end
-                y += Menu.rowH
-            end
-        end
-        local mouse = UIS:GetMouseLocation()
-        hoverBg.Visible = false
-        if mouse.X >= Menu.x and mouse.X <= Menu.x + w and mouse.Y >= Menu.y + Menu.titleH and mouse.Y <= Menu.y + totalH then
-            for i, item in ipairs(Menu.items) do
-                local ry = getRowY(i)
-                if mouse.Y >= ry and mouse.Y <= ry + Menu.rowH then
-                    hoverBg.Position = Vector2.new(Menu.x + 4, ry)
-                    hoverBg.Size = Vector2.new(w - 8, Menu.rowH)
-                    hoverBg.Visible = true
-                    break
-                end
-            end
-        end
-    end)
-end
-
-local function pointInRect(p, x, y, w, h)
-    return p.X >= x and p.X <= x + w and p.Y >= y and p.Y <= y + h
-end
-
-local function updateSliderFromMouse(item, mouse)
-    local w = aspectCompensate(Menu.width)
-    local barX = Menu.x + 14
-    local barW = w - 28
-    local t = math.clamp((mouse.X - barX) / barW, 0, 1)
-    local val = item.min + (item.max - item.min) * t
-    val = math.floor((val + item.step / 2) / item.step) * item.step
-    val = math.clamp(val, item.min, item.max)
-    item.set(val)
-end
-
-local function isAimSetting(label)
-    for _, k in ipairs(Menu.aimKeys) do
-        if k == label then return true end
-    end
-    return false
-end
-
-local draggingSlider = nil
-
-if HAS_DRAWING then
-    UIS.InputBegan:Connect(function(input, processed)
-        if processed then return end
-        if Stealth.Active then return end
-        if not Config.MenuVisible then return end
-        if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-        local mouse = UIS:GetMouseLocation()
-        local w = aspectCompensate(Menu.width)
-        if pointInRect(mouse, Menu.x + w - 28, Menu.y + 6, 24, 24) then
-            Menu.collapsed = not Menu.collapsed
-            return
-        end
-        if Menu.collapsed then return end
-        for i, item in ipairs(Menu.items) do
-            local y = getRowY(i)
-            if pointInRect(mouse, Menu.x, y, w, Menu.rowH) then
-                if item.type == "toggle" then
-                    item.toggle()
-                    if isAimSetting(item.label) then resetAimState() end
-                elseif item.type == "slider" then
-                    updateSliderFromMouse(item, mouse)
-                    draggingSlider = item
-                    if isAimSetting(item.label) then resetAimState() end
-                elseif item.type == "cycle" then
-                    item.cycle()
-                end
-                return
-            end
-        end
-    end)
-
-    UIS.InputChanged:Connect(function(input, processed)
-        if processed then return end
-        if Stealth.Active then return end
-        if not draggingSlider then return end
-        if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
-        updateSliderFromMouse(draggingSlider, UIS:GetMouseLocation())
-        if isAimSetting(draggingSlider.label) then resetAimState() end
-    end)
-
-    UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            draggingSlider = nil
-        end
-    end)
-end
-
-if HAS_DRAWING then
-    watermark = Drawing.new("Text")
-    watermark.Text = AUTHOR .. " | P=Panic P+P=Return"
-    watermark.Size = 14
-    watermark.Color = Color3.fromRGB(255, 255, 255)
-    watermark.Outline = true
-    watermark.Position = Vector2.new(10, 10)
-    watermark.Visible = true
-    fpsText = Drawing.new("Text")
-    fpsText.Size = 13
-    fpsText.Color = Color3.fromRGB(200, 200, 220)
-    fpsText.Outline = true
-    fpsText.Visible = true
-    pingText = Drawing.new("Text")
-    pingText.Size = 13
-    pingText.Color = Color3.fromRGB(200, 200, 220)
-    pingText.Outline = true
-    pingText.Visible = true
-    playerListText = Drawing.new("Text")
-    playerListText.Size = 12
-    playerListText.Color = Color3.fromRGB(200, 200, 220)
-    playerListText.Outline = true
-    playerListText.Visible = true
-end
-
-local statFrame = 0
-local lastFpsTime = tick()
-local fpsCount = 0
-
-RunService.RenderStepped:Connect(function()
-    if not watermark then return end
-    statFrame += 1
-    fpsCount += 1
-    if statFrame % 15 ~= 0 then return end
-    local vp = getViewport()
-    local scale = aspectCompensate(1)
-    if Stealth.Active or not Config.WatermarkVisible then
-        watermark.Visible = false
-    else
-        watermark.Position = Vector2.new(10 * scale, vp.Y - 30 * scale)
-        watermark.Visible = true
-    end
-    if fpsText then
-        if Stealth.Active or not Config.ShowFPS then
-            fpsText.Visible = false
-        else
-            local now = tick()
-            local dt = now - lastFpsTime
-            local fps = dt > 0 and fpsCount / dt or 0
-            lastFpsTime = now
-            fpsCount = 0
-            fpsText.Position = Vector2.new(10 * scale, 10 * scale)
-            fpsText.Text = "FPS: " .. tostring(math.floor(fps))
-            fpsText.Visible = true
-        end
-    end
-    if pingText then
-        if Stealth.Active or not Config.ShowPing then
-            pingText.Visible = false
-        else
-            local ping = 0
-            pcall(function()
-                ping = Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
-            end)
-            pingText.Position = Vector2.new(10 * scale, 28 * scale)
-            pingText.Text = "Ping: " .. tostring(math.floor(ping)) .. " ms"
-            pingText.Visible = true
-        end
-    end
-    if playerListText then
-        if Stealth.Active or not Config.ShowPlayerList then
-            playerListText.Visible = false
-        else
-            local lines = {}
-            for _, plr in ipairs(Players:GetPlayers()) do
-                local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-                local hp = hum and math.floor(hum.Health) or 0
-                table.insert(lines, plr.Name .. " [" .. tostring(hp) .. "]")
-            end
-            playerListText.Position = Vector2.new(vp.X - 200 * scale, 10 * scale)
-            playerListText.Text = table.concat(lines, "\n")
-            playerListText.Visible = true
-        end
-    end
-end)
-
-print("[" .. AUTHOR .. "] loaded")
+    if isModeratorName(plr.Name) or isModerator
