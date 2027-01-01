@@ -13,7 +13,7 @@ local LP = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local AUTHOR = "made levychess"
 local GUI_NAME = "doza"
-local SPLASH_DURATION = 2.5
+local SPLASH_DURATION = 3.0
 
 local HAS_DRAWING = (Drawing ~= nil and Drawing.new ~= nil)
 local HAS_MOUSE = (mousemoverel ~= nil)
@@ -29,6 +29,7 @@ local Cfg = {
     ESPBox = { Enabled = false, Key = Enum.KeyCode.B, Color = Color3.fromRGB(0, 255, 200), Thickness = 1, ShowHealth = true, ShowName = true },
     Tracers = { Enabled = true, Color = Color3.fromRGB(255, 80, 80), Thickness = 2, Style = "Top", ColorIdx = 1, Rainbow = false },
     Fling = { Enabled = false, Power = 250, Key = Enum.KeyCode.G },
+    FlingAll = { Key = Enum.KeyCode.T, Power = 400, Radius = 50 },
     Movement = { WalkSpeed = 16, JumpPower = 50, Apply = false },
     InfiniteJump = { Enabled = false, Key = Enum.KeyCode.J },
     BunnyHop = { Enabled = false, Key = Enum.KeyCode.N },
@@ -36,7 +37,8 @@ local Cfg = {
     AntiAFK = { Enabled = true, Interval = 60 },
     Crosshair = { Enabled = false, Image = "rbxassetid://0", Size = 32, Key = Enum.KeyCode.X },
     Radar = { Enabled = false, Size = 150, Scale = 2.5 },
-    Menu = { Draggable = true, KeybindList = true },
+    Menu = { Draggable = true, KeybindList = true, ActiveTab = "Movement", Search = "" },
+    AspectRatio = { Enabled = true, Scale = 1.0 },
     MenuVisible = true, WatermarkVisible = true, ShowFPS = true, ShowPing = true, ShowPlayerList = true, HideOnTab = false,
 }
 
@@ -62,6 +64,7 @@ local TRACER_COLORS = {
 
 local AIM_PARTS = { "Head", "Torso", "HumanoidRootPart", "UpperTorso", "LowerTorso" }
 local FOV_SHAPES = { "Circle", "Square" }
+local TABS = { "Movement", "Aimbot", "Visuals", "Fling", "Misc", "Stealth", "Extra" }
 
 local function main()
     local function getRoot()
@@ -74,9 +77,21 @@ local function main()
     end
     local function getVP() return Camera.ViewportSize end
     local function aspect(v)
+        if not Cfg.AspectRatio.Enabled then
+            return v * Cfg.AspectRatio.Scale
+        end
         local vp = getVP()
         local a = vp.X / vp.Y
-        return v * math.clamp(a / (16 / 9), 0.75, 1.35) * math.clamp(vp.X / 1920, 0.7, 1.5)
+        local resMul = math.clamp(vp.X / 1920, 0.6, 1.6)
+        local aspectMul
+        if a > 2.0 then
+            aspectMul = 1.4
+        elseif a < 1.4 then
+            aspectMul = 0.85
+        else
+            aspectMul = math.clamp(a / (16 / 9), 0.8, 1.3)
+        end
+        return v * aspectMul * resMul * Cfg.AspectRatio.Scale
     end
 
     local function showSplash()
@@ -88,67 +103,126 @@ local function main()
                 task.wait(0.1)
             end
             if not parent then return end
+
             local gui = Instance.new("ScreenGui")
             gui.Name = "dozaSplash"
             gui.IgnoreGuiInset = true
             gui.DisplayOrder = 999999
             gui.ResetOnSpawn = false
             gui.Parent = parent
-            local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(0, 320, 0, 120)
-            frame.AnchorPoint = Vector2.new(0.5, 0.5)
-            frame.Position = UDim2.new(0.5, 0, 0.5, 0)
-            frame.BackgroundColor3 = Color3.fromRGB(12, 18, 24)
-            frame.BackgroundTransparency = 0.05
-            frame.BorderSizePixel = 0
-            frame.Parent = gui
-            local corner = Instance.new("UICorner")
-            corner.CornerRadius = UDim.new(0, 16)
-            corner.Parent = frame
-            local stroke = Instance.new("UIStroke")
-            stroke.Color = Color3.fromRGB(0, 255, 200)
-            stroke.Thickness = 2
-            stroke.Transparency = 0.1
-            stroke.Parent = frame
-            local title = Instance.new("TextLabel")
-            title.Size = UDim2.new(1, 0, 0, 50)
-            title.Position = UDim2.new(0, 0, 0, 18)
-            title.BackgroundTransparency = 1
-            title.Text = "doza"
-            title.TextColor3 = Color3.fromRGB(0, 255, 200)
-            title.Font = Enum.Font.GothamBold
-            title.TextSize = 34
-            title.Parent = frame
-            local sub = Instance.new("TextLabel")
-            sub.Size = UDim2.new(1, 0, 0, 24)
-            sub.Position = UDim2.new(0, 0, 0, 66)
-            sub.BackgroundTransparency = 1
-            sub.Text = "loaded"
-            sub.TextColor3 = Color3.fromRGB(180, 255, 240)
-            sub.Font = Enum.Font.GothamMedium
-            sub.TextSize = 16
-            sub.Parent = frame
-            local barBg = Instance.new("Frame")
-            barBg.Size = UDim2.new(1, -40, 0, 4)
-            barBg.Position = UDim2.new(0, 20, 1, -22)
-            barBg.BackgroundColor3 = Color3.fromRGB(30, 45, 55)
-            barBg.BorderSizePixel = 0
-            barBg.Parent = frame
-            local barFill = Instance.new("Frame")
-            barFill.Size = UDim2.new(0, 0, 1, 0)
-            barFill.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
-            barFill.BorderSizePixel = 0
-            barFill.Parent = barBg
-            local corner2 = Instance.new("UICorner")
-            corner2.CornerRadius = UDim.new(0, 4)
-            corner2.Parent = barBg
-            local corner3 = Instance.new("UICorner")
-            corner3.CornerRadius = UDim.new(0, 4)
-            corner3.Parent = barFill
-            local tween = TweenService:Create(barFill, TweenInfo.new(SPLASH_DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, 1, 0) })
-            tween:Play()
-            task.delay(SPLASH_DURATION + 0.15, function()
-                pcall(function() if gui and gui.Parent then gui:Destroy() end end)
+
+            local bg = Instance.new("Frame")
+            bg.Size = UDim2.new(1, 0, 1, 0)
+            bg.BackgroundColor3 = Color3.fromRGB(6, 10, 16)
+            bg.BackgroundTransparency = 1
+            bg.BorderSizePixel = 0
+            bg.Parent = gui
+
+            local drone = Instance.new("Frame")
+            drone.Size = UDim2.new(0, 70, 0, 70)
+            drone.AnchorPoint = Vector2.new(0.5, 0.5)
+            drone.Position = UDim2.new(0.5, 0, -0.15, 0)
+            drone.BackgroundColor3 = Color3.fromRGB(30, 40, 55)
+            drone.BorderSizePixel = 0
+            drone.Parent = bg
+
+            local droneCorner = Instance.new("UICorner")
+            droneCorner.CornerRadius = UDim.new(0, 10)
+            droneCorner.Parent = drone
+
+            local droneStroke = Instance.new("UIStroke")
+            droneStroke.Color = Color3.fromRGB(0, 255, 200)
+            droneStroke.Thickness = 2
+            droneStroke.Parent = drone
+
+            local rotor1 = Instance.new("Frame")
+            rotor1.Size = UDim2.new(0, 16, 0, 6)
+            rotor1.Position = UDim2.new(0, -10, 0, -3)
+            rotor1.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
+            rotor1.BorderSizePixel = 0
+            rotor1.Parent = drone
+            local r1c = Instance.new("UICorner")
+            r1c.CornerRadius = UDim.new(1, 0)
+            r1c.Parent = rotor1
+
+            local rotor2 = Instance.new("Frame")
+            rotor2.Size = UDim2.new(0, 16, 0, 6)
+            rotor2.Position = UDim2.new(1, -6, 0, -3)
+            rotor2.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
+            rotor2.BorderSizePixel = 0
+            rotor2.Parent = drone
+            local r2c = Instance.new("UICorner")
+            r2c.CornerRadius = UDim.new(1, 0)
+            r2c.Parent = rotor2
+
+            local eye = Instance.new("Frame")
+            eye.Size = UDim2.new(0, 14, 0, 14)
+            eye.Position = UDim2.new(0.5, -7, 0.5, -7)
+            eye.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
+            eye.BorderSizePixel = 0
+            eye.Parent = drone
+            local ec = Instance.new("UICorner")
+            ec.CornerRadius = UDim.new(1, 0)
+            ec.Parent = eye
+
+            local light = Instance.new("Frame")
+            light.Size = UDim2.new(0, 8, 0, 8)
+            light.Position = UDim2.new(0.5, -4, 1, -6)
+            light.BackgroundColor3 = Color3.fromRGB(255, 220, 80)
+            light.BorderSizePixel = 0
+            light.Parent = drone
+            local lc = Instance.new("UICorner")
+            lc.CornerRadius = UDim.new(1, 0)
+            lc.Parent = light
+
+            local fallTween = TweenService:Create(
+                drone,
+                TweenInfo.new(SPLASH_DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                { Position = UDim2.new(0.5, 0, 0.55, 0), Rotation = 25 }
+            )
+            fallTween:Play()
+
+            task.delay(SPLASH_DURATION, function()
+                local boom = Instance.new("Frame")
+                boom.AnchorPoint = Vector2.new(0.5, 0.5)
+                boom.Position = drone.Position
+                boom.Size = UDim2.new(0, 10, 0, 10)
+                boom.BackgroundColor3 = Color3.fromRGB(255, 160, 60)
+                boom.BackgroundTransparency = 0.2
+                boom.BorderSizePixel = 0
+                boom.Parent = bg
+                local bc = Instance.new("UICorner")
+                bc.CornerRadius = UDim.new(1, 0)
+                bc.Parent = boom
+
+                local boom2 = Instance.new("Frame")
+                boom2.AnchorPoint = Vector2.new(0.5, 0.5)
+                boom2.Position = drone.Position
+                boom2.Size = UDim2.new(0, 10, 0, 10)
+                boom2.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
+                boom2.BackgroundTransparency = 0.4
+                boom2.BorderSizePixel = 0
+                boom2.Parent = bg
+                local bc2 = Instance.new("UICorner")
+                bc2.CornerRadius = UDim.new(1, 0)
+                bc2.Parent = boom2
+
+                drone.Visible = false
+
+                TweenService:Create(boom, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Size = UDim2.new(0, 180, 0, 180),
+                    BackgroundTransparency = 1,
+                }):Play()
+                TweenService:Create(boom2, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Size = UDim2.new(0, 260, 0, 260),
+                    BackgroundTransparency = 1,
+                }):Play()
+
+                task.delay(0.55, function()
+                    pcall(function()
+                        if gui and gui.Parent then gui:Destroy() end
+                    end)
+                end)
             end)
         end)
     end
@@ -696,7 +770,7 @@ local function main()
         end
     end)
 
-    local function doFling(char)
+    local function doFling(char, power)
         if not char then return end
         local hrp = char:FindFirstChild("HumanoidRootPart")
         local hum = char:FindFirstChildOfClass("Humanoid")
@@ -707,12 +781,25 @@ local function main()
         if dir.Magnitude < 0.1 then dir = Vector3.new(0, 1, 0) end
         dir = dir.Unit
         local bv = Instance.new("BodyVelocity")
-        bv.Velocity = dir * Cfg.Fling.Power + Vector3.new(0, 60, 0)
+        bv.Velocity = dir * (power or Cfg.Fling.Power) + Vector3.new(0, 60, 0)
         bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
         bv.Parent = hrp
         task.delay(0.15, function()
             if bv and bv.Parent then bv:Destroy() end
         end)
+    end
+
+    local function flingAll()
+        local myRoot = getRoot()
+        if not myRoot then return end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr == LP or not plr.Character then continue end
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then continue end
+            if (hrp.Position - myRoot.Position).Magnitude <= Cfg.FlingAll.Radius then
+                doFling(plr.Character, Cfg.FlingAll.Power)
+            end
+        end
     end
 
     RunService.Heartbeat:Connect(function()
@@ -836,6 +923,9 @@ local function main()
         if Cfg.Tracers.ColorIdx then
             Cfg.Tracers.ColorIdx = math.clamp(Cfg.Tracers.ColorIdx, 1, #TRACER_COLORS)
         end
+        if Cfg.AspectRatio and Cfg.AspectRatio.Scale then
+            Cfg.AspectRatio.Scale = math.clamp(Cfg.AspectRatio.Scale, 0.5, 2.0)
+        end
     end
 
     task.spawn(function()
@@ -866,16 +956,16 @@ local function main()
     end
 
     local Menu = {
-        x = 20, y = 20, width = 340, titleH = 40, sectionH = 24, rowH = 28,
+        x = 20, y = 20, width = 380, titleH = 40, tabH = 30, sectionH = 24, rowH = 28,
         collapsed = false, scroll = 0,
         sections = {
-            { title = "Movement", startIdx = 1, endIdx = 4 },
-            { title = "Aimbot", startIdx = 5, endIdx = 14 },
-            { title = "Visuals", startIdx = 15, endIdx = 20 },
-            { title = "Fling", startIdx = 21, endIdx = 23 },
-            { title = "Misc", startIdx = 24, endIdx = 31 },
-            { title = "Stealth", startIdx = 32, endIdx = 33 },
-            { title = "Extra", startIdx = 34, endIdx = 48 },
+            { title = "Movement", startIdx = 1, endIdx = 4, tab = "Movement" },
+            { title = "Aimbot", startIdx = 5, endIdx = 14, tab = "Aimbot" },
+            { title = "Visuals", startIdx = 15, endIdx = 20, tab = "Visuals" },
+            { title = "Fling", startIdx = 21, endIdx = 25, tab = "Fling" },
+            { title = "Misc", startIdx = 26, endIdx = 33, tab = "Misc" },
+            { title = "Stealth", startIdx = 34, endIdx = 35, tab = "Stealth" },
+            { title = "Extra", startIdx = 36, endIdx = 52, tab = "Extra" },
         },
         items = {
             { type = "toggle", label = "Fly (F)", get = function() return Cfg.Fly.Enabled end, toggle = function() Cfg.Fly.Enabled = not Cfg.Fly.Enabled end },
@@ -917,6 +1007,8 @@ local function main()
             { type = "toggle", label = "Walk Fling (G)", get = function() return Cfg.Fling.Enabled end, toggle = function() Cfg.Fling.Enabled = not Cfg.Fling.Enabled end },
             { type = "slider", label = "Fling Power", get = function() return Cfg.Fling.Power end, set = function(v) Cfg.Fling.Power = v end, min = 50, max = 1000, step = 25 },
             { type = "toggle", label = "Fling Touch", get = function() return Cfg.Fling.Enabled end, toggle = function() Cfg.Fling.Enabled = not Cfg.Fling.Enabled end },
+            { type = "button", label = "Fling All (T)", action = function() flingAll() end },
+            { type = "slider", label = "FlingAll Radius", get = function() return Cfg.FlingAll.Radius end, set = function(v) Cfg.FlingAll.Radius = v end, min = 10, max = 200, step = 5 },
             { type = "toggle", label = "Anti-AFK", get = function() return Cfg.AntiAFK.Enabled end, toggle = function() Cfg.AntiAFK.Enabled = not Cfg.AntiAFK.Enabled end },
             { type = "toggle", label = "Show FPS", get = function() return Cfg.ShowFPS end, toggle = function() Cfg.ShowFPS = not Cfg.ShowFPS end },
             { type = "toggle", label = "Show Ping", get = function() return Cfg.ShowPing end, toggle = function() Cfg.ShowPing = not Cfg.ShowPing end },
@@ -943,6 +1035,8 @@ local function main()
             { type = "slider", label = "Radar Size", get = function() return Cfg.Radar.Size end, set = function(v) Cfg.Radar.Size = v end, min = 80, max = 300, step = 10 },
             { type = "toggle", label = "Draggable Menu", get = function() return Cfg.Menu.Draggable end, toggle = function() Cfg.Menu.Draggable = not Cfg.Menu.Draggable end },
             { type = "toggle", label = "Keybind List", get = function() return Cfg.Menu.KeybindList end, toggle = function() Cfg.Menu.KeybindList = not Cfg.Menu.KeybindList end },
+            { type = "toggle", label = "Aspect Ratio Fix", get = function() return Cfg.AspectRatio.Enabled end, toggle = function() Cfg.AspectRatio.Enabled = not Cfg.AspectRatio.Enabled end },
+            { type = "slider", label = "UI Scale", get = function() return Cfg.AspectRatio.Scale end, set = function(v) Cfg.AspectRatio.Scale = v end, min = 0.5, max = 2.0, step = 0.05 },
             { type = "button", label = "Save Config", action = function() saveConfig() end },
             { type = "button", label = "Load Config", action = function() loadConfig() end },
             { type = "button", label = "Server Hop", action = function() serverHop() end },
@@ -952,9 +1046,12 @@ local function main()
 
     local rows = {}
     local secLabels = {}
+    local tabLabels = {}
     local bg, border, title, subtitle, shadow, shadowSoft, acc1, acc2, acc3, collapse, hover
     local watermark, fpsText, pingText, plText, keybindText
     local scrollBarTrack, scrollBarThumb
+    local searchBg, searchText
+    local searchActive = false
 
     local function createUI()
         shadowSoft = Drawing.new("Square")
@@ -1018,8 +1115,25 @@ local function main()
         keybindText.Size = 12
         keybindText.Color = Color3.fromRGB(180, 220, 230)
         keybindText.Outline = true
-        keybindText.Text = "F=Fly V=Noclip U=Aimbot J=InfJump G=Fling B=Box N=BH M=Strafe X=Cross P=Panic H=Menu"
+        keybindText.Text = "F=Fly V=Noclip U=Aimbot J=InfJump G=Fling T=FlingAll B=Box N=BH M=Strafe X=Cross P=Panic H=Menu"
         keybindText.Visible = false
+        searchBg = Drawing.new("Square")
+        searchBg.Color = Color3.fromRGB(18, 28, 36)
+        searchBg.Filled = true
+        searchBg.Transparency = 0.9
+        searchText = Drawing.new("Text")
+        searchText.Size = 13
+        searchText.Color = Color3.fromRGB(180, 255, 240)
+        searchText.Outline = true
+        searchText.Text = "Search..."
+        for i, _ in ipairs(TABS) do
+            local t = Drawing.new("Text")
+            t.Size = 13
+            t.Color = Color3.fromRGB(160, 200, 210)
+            t.Outline = true
+            t.Text = TABS[i]
+            tabLabels[i] = t
+        end
         for i, item in ipairs(Menu.items) do
             local r = {}
             r.label = Drawing.new("Text")
@@ -1062,22 +1176,50 @@ local function main()
 
     if HAS_DRAWING then pcall(createUI) end
 
+    local function isVisibleItem(item)
+        if Cfg.Menu.Search ~= "" then
+            local q = Cfg.Menu.Search:lower()
+            return item.label:lower():find(q, 1, true) ~= nil
+        end
+        return true
+    end
+
     local function rowY(idx)
-        local y = Menu.y + Menu.titleH + Menu.scroll
+        local y = Menu.y + Menu.titleH + Menu.tabH + 34 + Menu.scroll
         for _, sec in ipairs(Menu.sections) do
-            y += Menu.sectionH
-            for i = sec.startIdx, sec.endIdx do
-                if i == idx then return y end
-                y += Menu.rowH
+            if Cfg.Menu.Search ~= "" then
+                for i = sec.startIdx, sec.endIdx do
+                    local item = Menu.items[i]
+                    if isVisibleItem(item) then
+                        if i == idx then return y end
+                        y += Menu.rowH
+                    end
+                end
+            else
+                if sec.tab == Cfg.Menu.ActiveTab then
+                    y += Menu.sectionH
+                    for i = sec.startIdx, sec.endIdx do
+                        if i == idx then return y end
+                        y += Menu.rowH
+                    end
+                end
             end
         end
         return y
     end
 
     local function contentH()
-        local t = Menu.titleH
-        for _, sec in ipairs(Menu.sections) do
-            t += Menu.sectionH + (sec.endIdx - sec.startIdx + 1) * Menu.rowH
+        local t = Menu.titleH + Menu.tabH + 34
+        if Cfg.Menu.Search ~= "" then
+            for i, item in ipairs(Menu.items) do
+                if isVisibleItem(item) then t += Menu.rowH end
+            end
+        else
+            for _, sec in ipairs(Menu.sections) do
+                if sec.tab == Cfg.Menu.ActiveTab then
+                    t += Menu.sectionH + (sec.endIdx - sec.startIdx + 1) * Menu.rowH
+                end
+            end
         end
         return t + 10
     end
@@ -1093,7 +1235,7 @@ local function main()
     end
 
     local function hideAll()
-        local objs = {shadow, shadowSoft, bg, acc1, acc2, acc3, border, title, subtitle, collapse, hover, watermark, fpsText, pingText, plText, keybindText, fovCircle, fovSquare, scrollBarTrack, scrollBarThumb}
+        local objs = {shadow, shadowSoft, bg, acc1, acc2, acc3, border, title, subtitle, collapse, hover, watermark, fpsText, pingText, plText, keybindText, fovCircle, fovSquare, scrollBarTrack, scrollBarThumb, searchBg, searchText}
         for _, o in ipairs(objs) do if o then o.Visible = false end end
         for _, r in pairs(rows) do
             if r.label then r.label.Visible = false end
@@ -1104,6 +1246,7 @@ local function main()
             if r.btnBg then r.btnBg.Visible = false end
         end
         for _, s in pairs(secLabels) do if s then s.Visible = false end end
+        for _, t in pairs(tabLabels) do if t then t.Visible = false end end
         for _, l in pairs(tracers) do if l then l.Visible = false end end
         for _, b in pairs(espBoxes) do
             if b.box then b.box.Visible = false end
@@ -1209,36 +1352,6 @@ local function main()
         end
     end
 
-    UIS.InputBegan:Connect(function(input, processed)
-        if processed then return end
-        if input.KeyCode == Enum.KeyCode.P then handlePanic() return end
-        if Stealth.Active then return end
-        if input.KeyCode == Cfg.Fly.Key then
-            Cfg.Fly.Enabled = not Cfg.Fly.Enabled
-            if not Cfg.Fly.Enabled then stopFly() end
-        elseif input.KeyCode == Cfg.Noclip.Key then
-            Cfg.Noclip.Enabled = not Cfg.Noclip.Enabled
-        elseif input.KeyCode == Cfg.Aimbot.Key then
-            Cfg.Aimbot.Enabled = not Cfg.Aimbot.Enabled
-            if not Cfg.Aimbot.Enabled then resetAim() end
-        elseif input.KeyCode == Cfg.InfiniteJump.Key then
-            Cfg.InfiniteJump.Enabled = not Cfg.InfiniteJump.Enabled
-        elseif input.KeyCode == Cfg.Fling.Key then
-            Cfg.Fling.Enabled = not Cfg.Fling.Enabled
-        elseif input.KeyCode == Cfg.ESPBox.Key then
-            Cfg.ESPBox.Enabled = not Cfg.ESPBox.Enabled
-        elseif input.KeyCode == Cfg.BunnyHop.Key then
-            Cfg.BunnyHop.Enabled = not Cfg.BunnyHop.Enabled
-        elseif input.KeyCode == Cfg.AutoStrafe.Key then
-            Cfg.AutoStrafe.Enabled = not Cfg.AutoStrafe.Enabled
-        elseif input.KeyCode == Cfg.Crosshair.Key then
-            Cfg.Crosshair.Enabled = not Cfg.Crosshair.Enabled
-            buildCrosshair()
-        elseif input.KeyCode == Enum.KeyCode.H then
-            Cfg.MenuVisible = not Cfg.MenuVisible
-        end
-    end)
-
     local dragMenu = false
     local dragOffsetX, dragOffsetY = 0, 0
 
@@ -1246,7 +1359,7 @@ local function main()
         local frame = 0
         RunService.RenderStepped:Connect(function()
             if not bg then return end
-            if Stealth.Active or not Cfg.MenuVisible or (Cfg.HideOnTab and UIS:GetFocusedTextBox()) then
+            if Stealth.Active or not Cfg.MenuVisible or (Cfg.HideOnTab and UIS:GetFocusedTextBox() and not searchActive) then
                 hideAll()
                 return
             end
@@ -1254,7 +1367,7 @@ local function main()
             if frame % 2 ~= 0 then return end
             local w = aspect(Menu.width)
             local vh = visibleH()
-            local topClip = Menu.y + Menu.titleH
+            local topClip = Menu.y + Menu.titleH + Menu.tabH + 34
             local botClip = Menu.y + vh
             shadowSoft.Position = Vector2.new(Menu.x + 2, Menu.y + 2)
             shadowSoft.Size = Vector2.new(w, vh)
@@ -1284,6 +1397,21 @@ local function main()
             collapse.Position = Vector2.new(Menu.x + w - 24, Menu.y + 10)
             collapse.Text = Menu.collapsed and "+" or "−"
             collapse.Visible = true
+            local tabY = Menu.y + Menu.titleH
+            for i, tab in ipairs(TABS) do
+                local tw = w / #TABS
+                local tx = Menu.x + (i - 1) * tw + tw / 2
+                tabLabels[i].Position = Vector2.new(tx, tabY + 8)
+                tabLabels[i].Color = (Cfg.Menu.ActiveTab == tab) and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(140, 170, 180)
+                tabLabels[i].Visible = true
+            end
+            searchBg.Position = Vector2.new(Menu.x + 10, tabY + Menu.tabH + 4)
+            searchBg.Size = Vector2.new(w - 20, 24)
+            searchBg.Visible = true
+            searchText.Position = Vector2.new(Menu.x + 18, tabY + Menu.tabH + 8)
+            searchText.Text = (#Cfg.Menu.Search > 0) and Cfg.Menu.Search or "Search..."
+            searchText.Color = (#Cfg.Menu.Search > 0) and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(100, 150, 160)
+            searchText.Visible = true
             if Cfg.Menu.KeybindList then
                 keybindText.Position = Vector2.new(Menu.x, Menu.y + vh + 6)
                 keybindText.Visible = true
@@ -1300,66 +1428,71 @@ local function main()
                     if r.btnBg then r.btnBg.Visible = false end
                 end
                 for _, s in pairs(secLabels) do s.Visible = false end
+                for _, t in pairs(tabLabels) do t.Visible = false end
+                searchBg.Visible = false
+                searchText.Visible = false
                 hover.Visible = false
                 scrollBarTrack.Visible = false
                 scrollBarThumb.Visible = false
                 return
             end
-            local y = Menu.y + Menu.titleH + Menu.scroll
-            for si, sec in ipairs(Menu.sections) do
-                if y + Menu.sectionH > topClip and y < botClip then
-                    secLabels[si].Position = Vector2.new(Menu.x + 12, y + 3)
-                    secLabels[si].Text = "▸ " .. sec.title
-                    secLabels[si].Visible = true
-                else
-                    secLabels[si].Visible = false
-                end
-                y += Menu.sectionH
-                for i = sec.startIdx, sec.endIdx do
-                    local item = Menu.items[i]
-                    local r = rows[i]
-                    if y + Menu.rowH > topClip and y < botClip then
-                        r.label.Position = Vector2.new(Menu.x + 14, y + 7)
-                        r.label.Text = item.label
-                        r.label.Visible = true
-                        if item.type == "toggle" then
-                            local val = item.get()
-                            r.value.Position = Vector2.new(Menu.x + w - 44, y + 7)
-                            r.value.Text = val and "[X]" or "[  ]"
-                            r.value.Color = val and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(100, 120, 130)
-                            r.value.Visible = true
-                        elseif item.type == "slider" then
-                            local val = item.get()
-                            local t = math.clamp((val - item.min) / (item.max - item.min), 0, 1)
-                            local bx = Menu.x + 14
-                            local by = y + 21
-                            local bw = w - 28
-                            r.sbg.Position = Vector2.new(bx, by)
-                            r.sbg.Size = Vector2.new(bw, 4)
-                            r.sbg.Visible = true
-                            r.sfill.Position = Vector2.new(bx, by)
-                            r.sfill.Size = Vector2.new(bw * t, 4)
-                            r.sfill.Visible = true
-                            r.shand.Position = Vector2.new(bx + bw * t - 3, by - 3)
-                            r.shand.Size = Vector2.new(6, 10)
-                            r.shand.Visible = true
-                            r.value.Position = Vector2.new(Menu.x + w - 80, y + 7)
-                            r.value.Text = (item.step < 1) and string.format("%.2f", val) or tostring(math.floor(val))
-                            r.value.Color = Color3.fromRGB(0, 255, 200)
-                            r.value.Visible = true
-                        elseif item.type == "cycle" then
-                            r.value.Position = Vector2.new(Menu.x + w - 130, y + 7)
-                            r.value.Text = "◂ " .. tostring(item.get()) .. " ▸"
-                            r.value.Color = Color3.fromRGB(255, 200, 100)
-                            r.value.Visible = true
-                        elseif item.type == "button" then
-                            r.btnBg.Position = Vector2.new(Menu.x + 12, y + 3)
-                            r.btnBg.Size = Vector2.new(w - 24, Menu.rowH - 6)
-                            r.btnBg.Visible = true
-                            r.label.Position = Vector2.new(Menu.x + w / 2 - 40, y + 7)
+            local y = Menu.y + Menu.titleH + Menu.tabH + 34 + Menu.scroll
+            if Cfg.Menu.Search ~= "" then
+                for i, item in ipairs(Menu.items) do
+                    if isVisibleItem(item) then
+                        local r = rows[i]
+                        if y + Menu.rowH > topClip and y < botClip then
+                            r.label.Position = Vector2.new(Menu.x + 14, y + 7)
+                            r.label.Text = item.label
+                            r.label.Visible = true
+                            if item.type == "toggle" then
+                                local val = item.get()
+                                r.value.Position = Vector2.new(Menu.x + w - 44, y + 7)
+                                r.value.Text = val and "[X]" or "[  ]"
+                                r.value.Color = val and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(100, 120, 130)
+                                r.value.Visible = true
+                            elseif item.type == "slider" then
+                                local val = item.get()
+                                local t = math.clamp((val - item.min) / (item.max - item.min), 0, 1)
+                                local bx = Menu.x + 14
+                                local by = y + 21
+                                local bw = w - 28
+                                r.sbg.Position = Vector2.new(bx, by)
+                                r.sbg.Size = Vector2.new(bw, 4)
+                                r.sbg.Visible = true
+                                r.sfill.Position = Vector2.new(bx, by)
+                                r.sfill.Size = Vector2.new(bw * t, 4)
+                                r.sfill.Visible = true
+                                r.shand.Position = Vector2.new(bx + bw * t - 3, by - 3)
+                                r.shand.Size = Vector2.new(6, 10)
+                                r.shand.Visible = true
+                                r.value.Position = Vector2.new(Menu.x + w - 80, y + 7)
+                                r.value.Text = (item.step < 1) and string.format("%.2f", val) or tostring(math.floor(val))
+                                r.value.Color = Color3.fromRGB(0, 255, 200)
+                                r.value.Visible = true
+                            elseif item.type == "cycle" then
+                                r.value.Position = Vector2.new(Menu.x + w - 130, y + 7)
+                                r.value.Text = "◂ " .. tostring(item.get()) .. " ▸"
+                                r.value.Color = Color3.fromRGB(255, 200, 100)
+                                r.value.Visible = true
+                            elseif item.type == "button" then
+                                r.btnBg.Position = Vector2.new(Menu.x + 12, y + 3)
+                                r.btnBg.Size = Vector2.new(w - 24, Menu.rowH - 6)
+                                r.btnBg.Visible = true
+                                r.label.Position = Vector2.new(Menu.x + w / 2 - 40, y + 7)
+                                r.value.Visible = false
+                            end
+                        else
+                            r.label.Visible = false
                             r.value.Visible = false
+                            if r.sbg then r.sbg.Visible = false end
+                            if r.sfill then r.sfill.Visible = false end
+                            if r.shand then r.shand.Visible = false end
+                            if r.btnBg then r.btnBg.Visible = false end
                         end
+                        y += Menu.rowH
                     else
+                        local r = rows[i]
                         r.label.Visible = false
                         r.value.Visible = false
                         if r.sbg then r.sbg.Visible = false end
@@ -1367,14 +1500,92 @@ local function main()
                         if r.shand then r.shand.Visible = false end
                         if r.btnBg then r.btnBg.Visible = false end
                     end
-                    y += Menu.rowH
+                end
+                for _, s in pairs(secLabels) do s.Visible = false end
+            else
+                for si, sec in ipairs(Menu.sections) do
+                    if sec.tab == Cfg.Menu.ActiveTab then
+                        if y + Menu.sectionH > topClip and y < botClip then
+                            secLabels[si].Position = Vector2.new(Menu.x + 12, y + 3)
+                            secLabels[si].Text = "▸ " .. sec.title
+                            secLabels[si].Visible = true
+                        else
+                            secLabels[si].Visible = false
+                        end
+                        y += Menu.sectionH
+                        for i = sec.startIdx, sec.endIdx do
+                            local item = Menu.items[i]
+                            local r = rows[i]
+                            if y + Menu.rowH > topClip and y < botClip then
+                                r.label.Position = Vector2.new(Menu.x + 14, y + 7)
+                                r.label.Text = item.label
+                                r.label.Visible = true
+                                if item.type == "toggle" then
+                                    local val = item.get()
+                                    r.value.Position = Vector2.new(Menu.x + w - 44, y + 7)
+                                    r.value.Text = val and "[X]" or "[  ]"
+                                    r.value.Color = val and Color3.fromRGB(0, 255, 200) or Color3.fromRGB(100, 120, 130)
+                                    r.value.Visible = true
+                                elseif item.type == "slider" then
+                                    local val = item.get()
+                                    local t = math.clamp((val - item.min) / (item.max - item.min), 0, 1)
+                                    local bx = Menu.x + 14
+                                    local by = y + 21
+                                    local bw = w - 28
+                                    r.sbg.Position = Vector2.new(bx, by)
+                                    r.sbg.Size = Vector2.new(bw, 4)
+                                    r.sbg.Visible = true
+                                    r.sfill.Position = Vector2.new(bx, by)
+                                    r.sfill.Size = Vector2.new(bw * t, 4)
+                                    r.sfill.Visible = true
+                                    r.shand.Position = Vector2.new(bx + bw * t - 3, by - 3)
+                                    r.shand.Size = Vector2.new(6, 10)
+                                    r.shand.Visible = true
+                                    r.value.Position = Vector2.new(Menu.x + w - 80, y + 7)
+                                    r.value.Text = (item.step < 1) and string.format("%.2f", val) or tostring(math.floor(val))
+                                    r.value.Color = Color3.fromRGB(0, 255, 200)
+                                    r.value.Visible = true
+                                elseif item.type == "cycle" then
+                                    r.value.Position = Vector2.new(Menu.x + w - 130, y + 7)
+                                    r.value.Text = "◂ " .. tostring(item.get()) .. " ▸"
+                                    r.value.Color = Color3.fromRGB(255, 200, 100)
+                                    r.value.Visible = true
+                                elseif item.type == "button" then
+                                    r.btnBg.Position = Vector2.new(Menu.x + 12, y + 3)
+                                    r.btnBg.Size = Vector2.new(w - 24, Menu.rowH - 6)
+                                    r.btnBg.Visible = true
+                                    r.label.Position = Vector2.new(Menu.x + w / 2 - 40, y + 7)
+                                    r.value.Visible = false
+                                end
+                            else
+                                r.label.Visible = false
+                                r.value.Visible = false
+                                if r.sbg then r.sbg.Visible = false end
+                                if r.sfill then r.sfill.Visible = false end
+                                if r.shand then r.shand.Visible = false end
+                                if r.btnBg then r.btnBg.Visible = false end
+                            end
+                            y += Menu.rowH
+                        end
+                    else
+                        secLabels[si].Visible = false
+                        for i = sec.startIdx, sec.endIdx do
+                            local r = rows[i]
+                            r.label.Visible = false
+                            r.value.Visible = false
+                            if r.sbg then r.sbg.Visible = false end
+                            if r.sfill then r.sfill.Visible = false end
+                            if r.shand then r.shand.Visible = false end
+                            if r.btnBg then r.btnBg.Visible = false end
+                        end
+                    end
                 end
             end
             local cH = contentH()
             if cH > vh then
                 local trackX = Menu.x + w - 5
-                local trackY = Menu.y + Menu.titleH
-                local trackH = vh - Menu.titleH - 2
+                local trackY = Menu.y + Menu.titleH + Menu.tabH + 34
+                local trackH = vh - Menu.titleH - Menu.tabH - 36
                 scrollBarTrack.Position = Vector2.new(trackX, trackY)
                 scrollBarTrack.Size = Vector2.new(3, trackH)
                 scrollBarTrack.Visible = true
@@ -1391,14 +1602,24 @@ local function main()
             end
             local mouse = UIS:GetMouseLocation()
             hover.Visible = false
-            if mouse.X >= Menu.x and mouse.X <= Menu.x + w and mouse.Y >= Menu.y + Menu.titleH and mouse.Y <= Menu.y + vh then
-                for i, _ in ipairs(Menu.items) do
-                    local ry = rowY(i)
-                    if ry + Menu.rowH > topClip and ry < botClip and mouse.Y >= ry and mouse.Y <= ry + Menu.rowH then
-                        hover.Position = Vector2.new(Menu.x + 4, ry)
-                        hover.Size = Vector2.new(w - 8, Menu.rowH)
-                        hover.Visible = true
-                        break
+            if mouse.X >= Menu.x and mouse.X <= Menu.x + w and mouse.Y >= topClip and mouse.Y <= botClip then
+                for i, item in ipairs(Menu.items) do
+                    local itemVisible = isVisibleItem(item) and (Cfg.Menu.Search ~= "" or (function()
+                        for _, sec in ipairs(Menu.sections) do
+                            if sec.tab == Cfg.Menu.ActiveTab and i >= sec.startIdx and i <= sec.endIdx then
+                                return true
+                            end
+                        end
+                        return false
+                    end)())
+                    if itemVisible then
+                        local ry = rowY(i)
+                        if mouse.Y >= ry and mouse.Y <= ry + Menu.rowH then
+                            hover.Position = Vector2.new(Menu.x + 4, ry)
+                            hover.Size = Vector2.new(w - 8, Menu.rowH)
+                            hover.Visible = true
+                            break
+                        end
                     end
                 end
             end
@@ -1432,25 +1653,57 @@ local function main()
     local scrollTouchY = 0
     local scrollStart = 0
 
-    if HAS_DRAWING then
-        UIS.InputBegan:Connect(function(input, processed)
-            if processed or Stealth.Active or not Cfg.MenuVisible then return end
-            if input.UserInputType == Enum.UserInputType.MouseWheel then
-                local m = UIS:GetMouseLocation()
-                local w = aspect(Menu.width)
-                local vh = visibleH()
-                if inRect(m, Menu.x, Menu.y, w, vh) then
-                    local delta = (input.Position and input.Position.Z) or 0
-                    if delta == 0 then delta = 1 end
-                    Menu.scroll = Menu.scroll + delta * 35
-                    clampScroll()
+    UIS.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if searchActive then
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                if input.KeyCode == Enum.KeyCode.Backspace then
+                    Cfg.Menu.Search = Cfg.Menu.Search:sub(1, -2)
+                elseif input.KeyCode == Enum.KeyCode.Return then
+                    searchActive = false
+                else
+                    local name = input.KeyCode.Name
+                    if #name == 1 then
+                        Cfg.Menu.Search = Cfg.Menu.Search .. name:lower()
+                    end
                 end
-                return
             end
-            if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+            return
+        end
+        if Stealth.Active or not Cfg.MenuVisible then return end
+        if HAS_DRAWING and input.UserInputType == Enum.UserInputType.MouseWheel then
             local m = UIS:GetMouseLocation()
             local w = aspect(Menu.width)
             local vh = visibleH()
+            if inRect(m, Menu.x, Menu.y, w, vh) then
+                local delta = (input.Position and input.Position.Z) or 0
+                if delta == 0 then delta = 1 end
+                Menu.scroll = Menu.scroll + delta * 35
+                clampScroll()
+            end
+            return
+        end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        if HAS_DRAWING then
+            local m = UIS:GetMouseLocation()
+            local w = aspect(Menu.width)
+            local vh = visibleH()
+            local tabY = Menu.y + Menu.titleH
+            for i, tab in ipairs(TABS) do
+                local tw = w / #TABS
+                local tx = Menu.x + (i - 1) * tw
+                if inRect(m, tx, tabY, tw, Menu.tabH) then
+                    Cfg.Menu.ActiveTab = tab
+                    Menu.scroll = 0
+                    return
+                end
+            end
+            if inRect(m, Menu.x + 10, tabY + Menu.tabH + 4, w - 20, 24) then
+                searchActive = true
+                Cfg.Menu.Search = ""
+                UIS:CaptureController()
+                return
+            end
             if inRect(m, Menu.x + w - 24, Menu.y + 4, 20, 20) then
                 Menu.collapsed = not Menu.collapsed
                 return
@@ -1462,42 +1715,54 @@ local function main()
                 return
             end
             if Menu.collapsed then return end
-            if m.Y < Menu.y + Menu.titleH or m.Y > Menu.y + vh then return end
-            if contentH() > vh and inRect(m, Menu.x + w - 10, Menu.y + Menu.titleH, 10, vh - Menu.titleH) then
+            if m.Y < Menu.y + Menu.titleH + Menu.tabH + 34 or m.Y > Menu.y + vh then return end
+            if contentH() > vh and inRect(m, Menu.x + w - 10, Menu.y + Menu.titleH + Menu.tabH + 34, 10, vh - Menu.titleH - Menu.tabH - 34) then
                 scrollDrag = true
                 return
             end
-            if inRect(m, Menu.x, Menu.y + Menu.titleH, w - 10, vh - Menu.titleH) then
+            if inRect(m, Menu.x, Menu.y + Menu.titleH + Menu.tabH + 34, w - 10, vh - Menu.titleH - Menu.tabH - 34) then
                 scrollTouch = true
                 scrollTouchY = m.Y
                 scrollStart = Menu.scroll
             end
-            local topClip = Menu.y + Menu.titleH
+            local topClip = Menu.y + Menu.titleH + Menu.tabH + 34
             local botClip = Menu.y + vh
             for i, item in ipairs(Menu.items) do
-                local y = rowY(i)
-                if y + Menu.rowH > topClip and y < botClip and inRect(m, Menu.x, y, w, Menu.rowH) then
-                    if item.type == "toggle" then
-                        item.toggle()
-                        if isAimLabel(item.label) then resetAim() end
-                    elseif item.type == "slider" then
-                        updateSlider(item, m)
-                        dragging = item
-                        if isAimLabel(item.label) then resetAim() end
-                    elseif item.type == "cycle" then
-                        item.cycle()
-                    elseif item.type == "button" then
-                        item.action()
+                local itemVisible = isVisibleItem(item) and (Cfg.Menu.Search ~= "" or (function()
+                    for _, sec in ipairs(Menu.sections) do
+                        if sec.tab == Cfg.Menu.ActiveTab and i >= sec.startIdx and i <= sec.endIdx then
+                            return true
+                        end
                     end
-                    scrollTouch = nil
-                    return
+                    return false
+                end)())
+                if itemVisible then
+                    local y = rowY(i)
+                    if y + Menu.rowH > topClip and y < botClip and inRect(m, Menu.x, y, w, Menu.rowH) then
+                        if item.type == "toggle" then
+                            item.toggle()
+                            if isAimLabel(item.label) then resetAim() end
+                        elseif item.type == "slider" then
+                            updateSlider(item, m)
+                            dragging = item
+                            if isAimLabel(item.label) then resetAim() end
+                        elseif item.type == "cycle" then
+                            item.cycle()
+                        elseif item.type == "button" then
+                            item.action()
+                        end
+                        scrollTouch = nil
+                        return
+                    end
                 end
             end
-        end)
+        end
+    end)
 
-        UIS.InputChanged:Connect(function(input, processed)
-            if processed or Stealth.Active then return end
-            if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+    UIS.InputChanged:Connect(function(input, processed)
+        if processed or Stealth.Active then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        if HAS_DRAWING then
             if dragMenu then
                 local m = UIS:GetMouseLocation()
                 Menu.x = m.X - dragOffsetX
@@ -1506,8 +1771,8 @@ local function main()
             end
             if scrollDrag then
                 local m = UIS:GetMouseLocation()
-                local trackY = Menu.y + Menu.titleH
-                local trackH = visibleH() - Menu.titleH - 2
+                local trackY = Menu.y + Menu.titleH + Menu.tabH + 34
+                local trackH = visibleH() - Menu.titleH - Menu.tabH - 36
                 local t = math.clamp((m.Y - trackY) / trackH, 0, 1)
                 local maxS = math.max(0, contentH() - visibleH())
                 Menu.scroll = -t * maxS
@@ -1523,17 +1788,49 @@ local function main()
             if not dragging then return end
             updateSlider(dragging, UIS:GetMouseLocation())
             if isAimLabel(dragging.label) then resetAim() end
-        end)
+        end
+    end)
 
-        UIS.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 then
-                dragging = nil
-                scrollDrag = nil
-                scrollTouch = nil
-                dragMenu = false
-            end
-        end)
-    end
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = nil
+            scrollDrag = nil
+            scrollTouch = nil
+            dragMenu = false
+        end
+    end)
+
+    UIS.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode.P then handlePanic() return end
+        if Stealth.Active then return end
+        if input.KeyCode == Cfg.Fly.Key then
+            Cfg.Fly.Enabled = not Cfg.Fly.Enabled
+            if not Cfg.Fly.Enabled then stopFly() end
+        elseif input.KeyCode == Cfg.Noclip.Key then
+            Cfg.Noclip.Enabled = not Cfg.Noclip.Enabled
+        elseif input.KeyCode == Cfg.Aimbot.Key then
+            Cfg.Aimbot.Enabled = not Cfg.Aimbot.Enabled
+            if not Cfg.Aimbot.Enabled then resetAim() end
+        elseif input.KeyCode == Cfg.InfiniteJump.Key then
+            Cfg.InfiniteJump.Enabled = not Cfg.InfiniteJump.Enabled
+        elseif input.KeyCode == Cfg.Fling.Key then
+            Cfg.Fling.Enabled = not Cfg.Fling.Enabled
+        elseif input.KeyCode == Cfg.FlingAll.Key then
+            flingAll()
+        elseif input.KeyCode == Cfg.ESPBox.Key then
+            Cfg.ESPBox.Enabled = not Cfg.ESPBox.Enabled
+        elseif input.KeyCode == Cfg.BunnyHop.Key then
+            Cfg.BunnyHop.Enabled = not Cfg.BunnyHop.Enabled
+        elseif input.KeyCode == Cfg.AutoStrafe.Key then
+            Cfg.AutoStrafe.Enabled = not Cfg.AutoStrafe.Enabled
+        elseif input.KeyCode == Cfg.Crosshair.Key then
+            Cfg.Crosshair.Enabled = not Cfg.Crosshair.Enabled
+            buildCrosshair()
+        elseif input.KeyCode == Enum.KeyCode.H then
+            Cfg.MenuVisible = not Cfg.MenuVisible
+        end
+    end)
 
     if HAS_DRAWING then
         watermark = Drawing.new("Text")
