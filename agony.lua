@@ -4,16 +4,22 @@ local UIS = game:GetService("UserInputService")
 local Workspace = workspace
 local Stats = game:GetService("Stats")
 local VUser = game:GetService("VirtualUser")
+local Lighting = game:GetService("Lighting")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
 
 local LP = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local AUTHOR = "made levychess"
 local GUI_NAME = "doza"
-local SPLASH_IMAGE_ID = "rbxassetid://139187815037037"
 local SPLASH_DURATION = 2.5
 
 local HAS_DRAWING = (Drawing ~= nil and Drawing.new ~= nil)
 local HAS_MOUSE = (mousemoverel ~= nil)
+local HAS_FILE = (writefile ~= nil and readfile ~= nil and isfile ~= nil)
+
+local CONFIG_FILE = "doza_config.json"
 
 local Cfg = {
     Fly = { Enabled = false, Speed = 60, Acceleration = 0.12, Damping = 0.10, Key = Enum.KeyCode.F },
@@ -21,13 +27,14 @@ local Cfg = {
     Aimbot = { Enabled = false, Smoothness = 0.10, FOV = 120, Part = "Head", Key = Enum.KeyCode.U, ShowFOV = true, SubSteps = 6, Deadzone = 3, MaxDistance = 500 },
     ESP = { Enabled = true, FillColor = Color3.fromRGB(0, 255, 200), OutlineColor = Color3.fromRGB(255, 255, 255), FillTransparency = 0.6, Preset = 1 },
     ESPBox = { Enabled = false, Key = Enum.KeyCode.B, Color = Color3.fromRGB(0, 255, 200), Thickness = 1, ShowHealth = true, ShowName = true },
-    Tracers = { Enabled = true, Color = Color3.fromRGB(255, 100, 100), Thickness = 2, Style = "Top" },
+    Tracers = { Enabled = true, Color = Color3.fromRGB(255, 80, 80), Thickness = 2, Style = "Top", ColorIdx = 1, Rainbow = false },
     Fling = { Enabled = false, Power = 250, Key = Enum.KeyCode.G },
     Movement = { WalkSpeed = 16, JumpPower = 50, Apply = false },
     InfiniteJump = { Enabled = false, Key = Enum.KeyCode.J },
     BunnyHop = { Enabled = false, Key = Enum.KeyCode.N },
     AutoStrafe = { Enabled = false, Key = Enum.KeyCode.M },
     AntiAFK = { Enabled = true, Interval = 60 },
+    Crosshair = { Enabled = false, Image = "rbxassetid://0", Size = 32, Key = Enum.KeyCode.X },
     MenuVisible = true, WatermarkVisible = true, ShowFPS = true, ShowPing = true, ShowPlayerList = true, HideOnTab = false,
 }
 
@@ -39,6 +46,19 @@ local ESP_COLORS = {
     Color3.fromRGB(80, 160, 255), Color3.fromRGB(255, 255, 80),
     Color3.fromRGB(255, 80, 255),
 }
+
+local TRACER_COLORS = {
+    { name = "Red",    color = Color3.fromRGB(255, 80, 80) },
+    { name = "Pink",   color = Color3.fromRGB(255, 120, 200) },
+    { name = "Purple", color = Color3.fromRGB(170, 90, 255) },
+    { name = "Cyan",   color = Color3.fromRGB(0, 255, 220) },
+    { name = "Green",  color = Color3.fromRGB(80, 255, 120) },
+    { name = "Yellow", color = Color3.fromRGB(255, 240, 80) },
+    { name = "Orange", color = Color3.fromRGB(255, 160, 60) },
+    { name = "White",  color = Color3.fromRGB(255, 255, 255) },
+}
+
+local AIM_PARTS = { "Head", "Torso", "HumanoidRootPart", "UpperTorso", "LowerTorso" }
 
 local function main()
     local function getRoot()
@@ -65,45 +85,81 @@ local function main()
                 task.wait(0.1)
             end
             if not parent then return end
+
             local gui = Instance.new("ScreenGui")
             gui.Name = "dozaSplash"
             gui.IgnoreGuiInset = true
             gui.DisplayOrder = 999999
             gui.ResetOnSpawn = false
             gui.Parent = parent
+
             local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(0, 260, 0, 300)
+            frame.Size = UDim2.new(0, 320, 0, 120)
             frame.AnchorPoint = Vector2.new(0.5, 0.5)
             frame.Position = UDim2.new(0.5, 0, 0.5, 0)
-            frame.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
-            frame.BackgroundTransparency = 0.1
+            frame.BackgroundColor3 = Color3.fromRGB(12, 18, 24)
+            frame.BackgroundTransparency = 0.05
             frame.BorderSizePixel = 0
             frame.Parent = gui
+
             local corner = Instance.new("UICorner")
             corner.CornerRadius = UDim.new(0, 16)
             corner.Parent = frame
+
             local stroke = Instance.new("UIStroke")
             stroke.Color = Color3.fromRGB(0, 255, 200)
-            stroke.Thickness = 1.5
-            stroke.Transparency = 0.2
+            stroke.Thickness = 2
+            stroke.Transparency = 0.1
             stroke.Parent = frame
-            local img = Instance.new("ImageLabel")
-            img.Size = UDim2.new(1, -24, 1, -60)
-            img.Position = UDim2.new(0, 12, 0, 12)
-            img.BackgroundTransparency = 1
-            img.Image = SPLASH_IMAGE_ID
-            img.ScaleType = Enum.ScaleType.Fit
-            img.Parent = frame
-            local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(1, 0, 0, 30)
-            label.Position = UDim2.new(0, 0, 1, -40)
-            label.BackgroundTransparency = 1
-            label.Text = "doza"
-            label.TextColor3 = Color3.fromRGB(0, 255, 200)
-            label.Font = Enum.Font.GothamBold
-            label.TextSize = 18
-            label.Parent = frame
-            task.delay(SPLASH_DURATION, function()
+
+            local title = Instance.new("TextLabel")
+            title.Size = UDim2.new(1, 0, 0, 50)
+            title.Position = UDim2.new(0, 0, 0, 18)
+            title.BackgroundTransparency = 1
+            title.Text = "doza"
+            title.TextColor3 = Color3.fromRGB(0, 255, 200)
+            title.Font = Enum.Font.GothamBold
+            title.TextSize = 34
+            title.Parent = frame
+
+            local sub = Instance.new("TextLabel")
+            sub.Size = UDim2.new(1, 0, 0, 24)
+            sub.Position = UDim2.new(0, 0, 0, 66)
+            sub.BackgroundTransparency = 1
+            sub.Text = "loaded"
+            sub.TextColor3 = Color3.fromRGB(180, 255, 240)
+            sub.Font = Enum.Font.GothamMedium
+            sub.TextSize = 16
+            sub.Parent = frame
+
+            local barBg = Instance.new("Frame")
+            barBg.Size = UDim2.new(1, -40, 0, 4)
+            barBg.Position = UDim2.new(0, 20, 1, -22)
+            barBg.BackgroundColor3 = Color3.fromRGB(30, 45, 55)
+            barBg.BorderSizePixel = 0
+            barBg.Parent = frame
+
+            local barFill = Instance.new("Frame")
+            barFill.Size = UDim2.new(0, 0, 1, 0)
+            barFill.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
+            barFill.BorderSizePixel = 0
+            barFill.Parent = barBg
+
+            local corner2 = Instance.new("UICorner")
+            corner2.CornerRadius = UDim.new(0, 4)
+            corner2.Parent = barBg
+            local corner3 = Instance.new("UICorner")
+            corner3.CornerRadius = UDim.new(0, 4)
+            corner3.Parent = barFill
+
+            local tween = TweenService:Create(
+                barFill,
+                TweenInfo.new(SPLASH_DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                { Size = UDim2.new(1, 0, 1, 0) }
+            )
+            tween:Play()
+
+            task.delay(SPLASH_DURATION + 0.15, function()
                 pcall(function()
                     if gui and gui.Parent then gui:Destroy() end
                 end)
@@ -204,6 +260,7 @@ local function main()
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr == LP or not plr.Character then continue end
             local part = plr.Character:FindFirstChild(Cfg.Aimbot.Part)
+            if not part then part = plr.Character:FindFirstChild("Head") end
             local hum = plr.Character:FindFirstChildOfClass("Humanoid")
             if not validTarget(part, hum) then continue end
             if myRoot and (part.Position - myRoot.Position).Magnitude > Cfg.Aimbot.MaxDistance then continue end
@@ -408,10 +465,20 @@ local function main()
     end
 
     if HAS_DRAWING then
-        RunService.RenderStepped:Connect(function()
+        local rainbowT = 0
+        RunService.RenderStepped:Connect(function(dt)
             if Stealth.Active or not Cfg.Tracers.Enabled then
                 for _, l in pairs(tracers) do if l then l.Visible = false end end
                 return
+            end
+            rainbowT += dt
+            local currentColor
+            if Cfg.Tracers.Rainbow then
+                currentColor = Color3.fromHSV((rainbowT * 0.5) % 1, 1, 1)
+            else
+                local cEntry = TRACER_COLORS[Cfg.Tracers.ColorIdx] or TRACER_COLORS[1]
+                currentColor = cEntry.color
+                Cfg.Tracers.Color = currentColor
             end
             local vp = getVP()
             local th = aspect(Cfg.Tracers.Thickness)
@@ -427,11 +494,11 @@ local function main()
                 alive[plr] = true
                 if not tracers[plr] then
                     local line = Drawing.new("Line")
-                    line.Color = Cfg.Tracers.Color
                     line.Transparency = 0.9
                     tracers[plr] = line
                 end
                 local line = tracers[plr]
+                line.Color = currentColor
                 local sp, on = Camera:WorldToViewportPoint(root.Position)
                 if on then
                     line.From = Vector2.new(fx, fy)
@@ -444,7 +511,9 @@ local function main()
             end
             for plr, line in pairs(tracers) do
                 if not alive[plr] then
-                    if line then line.Visible = false end
+                    if line then
+                        pcall(function() line:Remove() end)
+                    end
                     tracers[plr] = nil
                 end
             end
@@ -471,6 +540,47 @@ local function main()
         fovCircle.Position = UIS:GetMouseLocation()
         fovCircle.Radius = aspect(Cfg.Aimbot.FOV)
         fovCircle.Visible = true
+    end)
+
+    local crossGui = nil
+    local crossImg = nil
+    local function buildCrosshair()
+        if crossGui then crossGui:Destroy() crossGui = nil end
+        if not Cfg.Crosshair.Enabled then return end
+        local parent = LP:FindFirstChild("PlayerGui")
+        if not parent then return end
+        crossGui = Instance.new("ScreenGui")
+        crossGui.Name = "dozaCrosshair"
+        crossGui.IgnoreGuiInset = true
+        crossGui.ResetOnSpawn = false
+        crossGui.DisplayOrder = 999998
+        crossGui.Parent = parent
+        crossImg = Instance.new("ImageLabel")
+        crossImg.AnchorPoint = Vector2.new(0.5, 0.5)
+        crossImg.Position = UDim2.new(0.5, 0, 0.5, 0)
+        crossImg.Size = UDim2.new(0, Cfg.Crosshair.Size, 0, Cfg.Crosshair.Size)
+        crossImg.BackgroundTransparency = 1
+        crossImg.Image = Cfg.Crosshair.Image
+        crossImg.ScaleType = Enum.ScaleType.Fit
+        crossImg.Parent = crossGui
+    end
+    task.spawn(function()
+        local parent = nil
+        for _ = 1, 50 do
+            parent = LP:FindFirstChild("PlayerGui")
+            if parent then break end
+            task.wait(0.1)
+        end
+        if Cfg.Crosshair.Enabled then buildCrosshair() end
+    end)
+
+    RunService.RenderStepped:Connect(function()
+        if not crossImg then return end
+        crossImg.Visible = not Stealth.Active and Cfg.Crosshair.Enabled
+        crossImg.Size = UDim2.new(0, Cfg.Crosshair.Size, 0, Cfg.Crosshair.Size)
+        if crossImg.Image ~= Cfg.Crosshair.Image then
+            crossImg.Image = Cfg.Crosshair.Image
+        end
     end)
 
     local function doFling(char)
@@ -570,17 +680,85 @@ local function main()
         end
     end)
 
+    local function saveConfig()
+        if not HAS_FILE then return end
+        local data = {}
+        for k, v in pairs(Cfg) do
+            if type(v) == "table" then
+                data[k] = {}
+                for k2, v2 in pairs(v) do
+                    if type(v2) ~= "Color3" then
+                        data[k][k2] = v2
+                    end
+                end
+            end
+        end
+        pcall(function()
+            writefile(CONFIG_FILE, HttpService:JSONEncode(data))
+        end)
+    end
+
+    local function loadConfig()
+        if not HAS_FILE then return end
+        if not isfile(CONFIG_FILE) then return end
+        local ok, decoded = pcall(function()
+            return HttpService:JSONDecode(readfile(CONFIG_FILE))
+        end)
+        if not ok or type(decoded) ~= "table" then return end
+        for k, v in pairs(decoded) do
+            if type(Cfg[k]) == "table" and type(v) == "table" then
+                for k2, v2 in pairs(v) do
+                    if Cfg[k][k2] ~= nil then
+                        Cfg[k][k2] = v2
+                    end
+                end
+            end
+        end
+        if Cfg.Aimbot.Part and not table.find(AIM_PARTS, Cfg.Aimbot.Part) then
+            Cfg.Aimbot.Part = "Head"
+        end
+        if Cfg.Tracers.ColorIdx then
+            Cfg.Tracers.ColorIdx = math.clamp(Cfg.Tracers.ColorIdx, 1, #TRACER_COLORS)
+        end
+    end
+
+    task.spawn(function()
+        task.wait(1)
+        loadConfig()
+        if Cfg.Crosshair.Enabled then buildCrosshair() end
+    end)
+
+    local function serverHop()
+        pcall(function()
+            local servers = {}
+            local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
+            local ok, res = pcall(function()
+                return HttpService:JSONDecode(game:HttpGet(url))
+            end)
+            if ok and res and res.data then
+                for _, s in ipairs(res.data) do
+                    if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                        table.insert(servers, s.id)
+                    end
+                end
+            end
+            if #servers > 0 then
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, servers[math.random(1, #servers)], LP)
+            end
+        end)
+    end
+
     local Menu = {
-        x = 20, y = 20, width = 320, titleH = 40, sectionH = 22, rowH = 26,
+        x = 20, y = 20, width = 340, titleH = 40, sectionH = 24, rowH = 28,
         collapsed = false, scroll = 0,
         sections = {
             { title = "Movement", startIdx = 1, endIdx = 4 },
-            { title = "Aimbot", startIdx = 5, endIdx = 12 },
-            { title = "Visuals", startIdx = 13, endIdx = 16 },
-            { title = "Fling", startIdx = 17, endIdx = 19 },
-            { title = "Misc", startIdx = 20, endIdx = 26 },
-            { title = "Stealth", startIdx = 27, endIdx = 28 },
-            { title = "Extra", startIdx = 29, endIdx = 35 },
+            { title = "Aimbot", startIdx = 5, endIdx = 13 },
+            { title = "Visuals", startIdx = 14, endIdx = 19 },
+            { title = "Fling", startIdx = 20, endIdx = 22 },
+            { title = "Misc", startIdx = 23, endIdx = 30 },
+            { title = "Stealth", startIdx = 31, endIdx = 32 },
+            { title = "Extra", startIdx = 33, endIdx = 43 },
         },
         items = {
             { type = "toggle", label = "Fly (F)", get = function() return Cfg.Fly.Enabled end, toggle = function() Cfg.Fly.Enabled = not Cfg.Fly.Enabled end },
@@ -593,6 +771,11 @@ local function main()
             { type = "slider", label = "Aim Substeps", get = function() return Cfg.Aimbot.SubSteps end, set = function(v) Cfg.Aimbot.SubSteps = math.floor(v) end, min = 1, max = 10, step = 1 },
             { type = "slider", label = "Aim Deadzone", get = function() return Cfg.Aimbot.Deadzone end, set = function(v) Cfg.Aimbot.Deadzone = v end, min = 0, max = 20, step = 1 },
             { type = "slider", label = "Aim MaxDist", get = function() return Cfg.Aimbot.MaxDistance end, set = function(v) Cfg.Aimbot.MaxDistance = v end, min = 50, max = 1000, step = 25 },
+            { type = "cycle", label = "Aim Part", get = function() return Cfg.Aimbot.Part end, cycle = function()
+                local idx = 1
+                for i, v in ipairs(AIM_PARTS) do if v == Cfg.Aimbot.Part then idx = i break end end
+                Cfg.Aimbot.Part = AIM_PARTS[(idx % #AIM_PARTS) + 1]
+            end },
             { type = "toggle", label = "Aimbot FOV", get = function() return Cfg.Aimbot.ShowFOV end, toggle = function() Cfg.Aimbot.ShowFOV = not Cfg.Aimbot.ShowFOV end },
             { type = "toggle", label = "Infinite Jump", get = function() return Cfg.InfiniteJump.Enabled end, toggle = function() Cfg.InfiniteJump.Enabled = not Cfg.InfiniteJump.Enabled end },
             { type = "toggle", label = "ESP", get = function() return Cfg.ESP.Enabled end, toggle = function() Cfg.ESP.Enabled = not Cfg.ESP.Enabled end },
@@ -604,6 +787,11 @@ local function main()
                 for i, v in ipairs(o) do if v == Cfg.Tracers.Style then idx = i break end end
                 Cfg.Tracers.Style = o[(idx % #o) + 1]
             end },
+            { type = "cycle", label = "Tracer Color", get = function() return TRACER_COLORS[Cfg.Tracers.ColorIdx].name end, cycle = function()
+                Cfg.Tracers.ColorIdx = (Cfg.Tracers.ColorIdx % #TRACER_COLORS) + 1
+                Cfg.Tracers.Color = TRACER_COLORS[Cfg.Tracers.ColorIdx].color
+            end },
+            { type = "toggle", label = "Rainbow Tracers", get = function() return Cfg.Tracers.Rainbow end, toggle = function() Cfg.Tracers.Rainbow = not Cfg.Tracers.Rainbow end },
             { type = "toggle", label = "Walk Fling (G)", get = function() return Cfg.Fling.Enabled end, toggle = function() Cfg.Fling.Enabled = not Cfg.Fling.Enabled end },
             { type = "slider", label = "Fling Power", get = function() return Cfg.Fling.Power end, set = function(v) Cfg.Fling.Power = v end, min = 50, max = 1000, step = 25 },
             { type = "toggle", label = "Fling Touch", get = function() return Cfg.Fling.Enabled end, toggle = function() Cfg.Fling.Enabled = not Cfg.Fling.Enabled end },
@@ -627,6 +815,11 @@ local function main()
             { type = "slider", label = "Box Thickness", get = function() return Cfg.ESPBox.Thickness end, set = function(v) Cfg.ESPBox.Thickness = v end, min = 1, max = 4, step = 0.5 },
             { type = "toggle", label = "Bunny Hop (N)", get = function() return Cfg.BunnyHop.Enabled end, toggle = function() Cfg.BunnyHop.Enabled = not Cfg.BunnyHop.Enabled end },
             { type = "toggle", label = "Auto Strafe (M)", get = function() return Cfg.AutoStrafe.Enabled end, toggle = function() Cfg.AutoStrafe.Enabled = not Cfg.AutoStrafe.Enabled end },
+            { type = "toggle", label = "Crosshair (X)", get = function() return Cfg.Crosshair.Enabled end, toggle = function() Cfg.Crosshair.Enabled = not Cfg.Crosshair.Enabled buildCrosshair() end },
+            { type = "slider", label = "Crosshair Size", get = function() return Cfg.Crosshair.Size end, set = function(v) Cfg.Crosshair.Size = v end, min = 8, max = 128, step = 2 },
+            { type = "button", label = "Save Config", action = function() saveConfig() end },
+            { type = "button", label = "Load Config", action = function() loadConfig() end },
+            { type = "button", label = "Server Hop", action = function() serverHop() end },
         },
         aimKeys = { "Aim Smooth", "Aim FOV", "Aim Substeps", "Aim Deadzone", "Aim MaxDist", "Aimbot FOV", "Aimbot (U)" },
     }
@@ -669,17 +862,17 @@ local function main()
         title = Drawing.new("Text")
         title.Text = GUI_NAME
         title.Color = Color3.fromRGB(180, 255, 240)
-        title.Size = 20
+        title.Size = 22
         title.Outline = true
         subtitle = Drawing.new("Text")
         subtitle.Text = AUTHOR
         subtitle.Color = Color3.fromRGB(100, 150, 160)
-        subtitle.Size = 12
+        subtitle.Size = 13
         subtitle.Outline = true
         collapse = Drawing.new("Text")
         collapse.Text = "−"
         collapse.Color = Color3.fromRGB(180, 255, 240)
-        collapse.Size = 18
+        collapse.Size = 20
         collapse.Outline = true
         hover = Drawing.new("Square")
         hover.Color = Color3.fromRGB(30, 70, 90)
@@ -698,11 +891,11 @@ local function main()
         for i, item in ipairs(Menu.items) do
             local r = {}
             r.label = Drawing.new("Text")
-            r.label.Size = 14
+            r.label.Size = 15
             r.label.Color = Color3.fromRGB(200, 230, 240)
             r.label.Outline = true
             r.value = Drawing.new("Text")
-            r.value.Size = 14
+            r.value.Size = 15
             r.value.Color = Color3.fromRGB(0, 255, 200)
             r.value.Outline = true
             if item.type == "slider" then
@@ -718,12 +911,17 @@ local function main()
                 r.shand.Color = Color3.fromRGB(180, 255, 240)
                 r.shand.Filled = true
                 r.shand.Transparency = 1
+            elseif item.type == "button" then
+                r.btnBg = Drawing.new("Square")
+                r.btnBg.Color = Color3.fromRGB(25, 60, 80)
+                r.btnBg.Filled = true
+                r.btnBg.Transparency = 0.85
             end
             rows[i] = r
         end
         for i, _ in ipairs(Menu.sections) do
             local s = Drawing.new("Text")
-            s.Size = 12
+            s.Size = 13
             s.Color = Color3.fromRGB(100, 170, 190)
             s.Outline = true
             secLabels[i] = s
@@ -753,7 +951,7 @@ local function main()
     end
 
     local function visibleH()
-        return math.min(contentH(), getVP().Y * 0.7)
+        return math.min(contentH(), getVP().Y * 0.72)
     end
 
     local function clampScroll()
@@ -771,6 +969,7 @@ local function main()
             if r.sbg then r.sbg.Visible = false end
             if r.sfill then r.sfill.Visible = false end
             if r.shand then r.shand.Visible = false end
+            if r.btnBg then r.btnBg.Visible = false end
         end
         for _, s in pairs(secLabels) do if s then s.Visible = false end end
         for _, l in pairs(tracers) do if l then l.Visible = false end end
@@ -900,6 +1099,9 @@ local function main()
             Cfg.BunnyHop.Enabled = not Cfg.BunnyHop.Enabled
         elseif input.KeyCode == Cfg.AutoStrafe.Key then
             Cfg.AutoStrafe.Enabled = not Cfg.AutoStrafe.Enabled
+        elseif input.KeyCode == Cfg.Crosshair.Key then
+            Cfg.Crosshair.Enabled = not Cfg.Crosshair.Enabled
+            buildCrosshair()
         elseif input.KeyCode == Enum.KeyCode.H then
             Cfg.MenuVisible = not Cfg.MenuVisible
         end
@@ -940,7 +1142,7 @@ local function main()
             border.Visible = true
             title.Position = Vector2.new(Menu.x + 12, Menu.y + 6)
             title.Visible = true
-            subtitle.Position = Vector2.new(Menu.x + 12, Menu.y + 26)
+            subtitle.Position = Vector2.new(Menu.x + 12, Menu.y + 28)
             subtitle.Visible = true
             collapse.Position = Vector2.new(Menu.x + w - 24, Menu.y + 10)
             collapse.Text = Menu.collapsed and "+" or "−"
@@ -952,6 +1154,7 @@ local function main()
                     if r.sbg then r.sbg.Visible = false end
                     if r.sfill then r.sfill.Visible = false end
                     if r.shand then r.shand.Visible = false end
+                    if r.btnBg then r.btnBg.Visible = false end
                 end
                 for _, s in pairs(secLabels) do s.Visible = false end
                 hover.Visible = false
@@ -1004,10 +1207,16 @@ local function main()
                             r.value.Color = Color3.fromRGB(0, 255, 200)
                             r.value.Visible = true
                         elseif item.type == "cycle" then
-                            r.value.Position = Vector2.new(Menu.x + w - 110, y + 7)
+                            r.value.Position = Vector2.new(Menu.x + w - 130, y + 7)
                             r.value.Text = "◂ " .. tostring(item.get()) .. " ▸"
                             r.value.Color = Color3.fromRGB(255, 200, 100)
                             r.value.Visible = true
+                        elseif item.type == "button" then
+                            r.btnBg.Position = Vector2.new(Menu.x + 12, y + 3)
+                            r.btnBg.Size = Vector2.new(w - 24, Menu.rowH - 6)
+                            r.btnBg.Visible = true
+                            r.label.Position = Vector2.new(Menu.x + w / 2 - 40, y + 7)
+                            r.value.Visible = false
                         end
                     else
                         r.label.Visible = false
@@ -1015,6 +1224,7 @@ local function main()
                         if r.sbg then r.sbg.Visible = false end
                         if r.sfill then r.sfill.Visible = false end
                         if r.shand then r.shand.Visible = false end
+                        if r.btnBg then r.btnBg.Visible = false end
                     end
                     y += Menu.rowH
                 end
@@ -1129,6 +1339,8 @@ local function main()
                         if isAimLabel(item.label) then resetAim() end
                     elseif item.type == "cycle" then
                         item.cycle()
+                    elseif item.type == "button" then
+                        item.action()
                     end
                     scrollTouch = nil
                     return
