@@ -24,7 +24,7 @@ local CONFIG_FILE = "doza_config.json"
 local Cfg = {
     Fly = { Enabled = false, Speed = 60, Acceleration = 0.12, Damping = 0.10, Key = Enum.KeyCode.F },
     Noclip = { Enabled = false, Key = Enum.KeyCode.V },
-    Aimbot = { Enabled = false, Smoothness = 0.10, FOV = 120, Part = "Head", Key = Enum.KeyCode.U, ShowFOV = true, SubSteps = 6, Deadzone = 3, MaxDistance = 500 },
+    Aimbot = { Enabled = false, Smoothness = 0.10, FOV = 120, Part = "Head", Key = Enum.KeyCode.U, ShowFOV = true, SubSteps = 6, Deadzone = 3, MaxDistance = 500, FOVShape = "Circle" },
     ESP = { Enabled = true, FillColor = Color3.fromRGB(0, 255, 200), OutlineColor = Color3.fromRGB(255, 255, 255), FillTransparency = 0.6, Preset = 1 },
     ESPBox = { Enabled = false, Key = Enum.KeyCode.B, Color = Color3.fromRGB(0, 255, 200), Thickness = 1, ShowHealth = true, ShowName = true },
     Tracers = { Enabled = true, Color = Color3.fromRGB(255, 80, 80), Thickness = 2, Style = "Top", ColorIdx = 1, Rainbow = false },
@@ -35,6 +35,8 @@ local Cfg = {
     AutoStrafe = { Enabled = false, Key = Enum.KeyCode.M },
     AntiAFK = { Enabled = true, Interval = 60 },
     Crosshair = { Enabled = false, Image = "rbxassetid://0", Size = 32, Key = Enum.KeyCode.X },
+    Radar = { Enabled = false, Size = 150, Scale = 2.5 },
+    Menu = { Draggable = true, KeybindList = true },
     MenuVisible = true, WatermarkVisible = true, ShowFPS = true, ShowPing = true, ShowPlayerList = true, HideOnTab = false,
 }
 
@@ -59,6 +61,7 @@ local TRACER_COLORS = {
 }
 
 local AIM_PARTS = { "Head", "Torso", "HumanoidRootPart", "UpperTorso", "LowerTorso" }
+local FOV_SHAPES = { "Circle", "Square" }
 
 local function main()
     local function getRoot()
@@ -85,14 +88,12 @@ local function main()
                 task.wait(0.1)
             end
             if not parent then return end
-
             local gui = Instance.new("ScreenGui")
             gui.Name = "dozaSplash"
             gui.IgnoreGuiInset = true
             gui.DisplayOrder = 999999
             gui.ResetOnSpawn = false
             gui.Parent = parent
-
             local frame = Instance.new("Frame")
             frame.Size = UDim2.new(0, 320, 0, 120)
             frame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -101,17 +102,14 @@ local function main()
             frame.BackgroundTransparency = 0.05
             frame.BorderSizePixel = 0
             frame.Parent = gui
-
             local corner = Instance.new("UICorner")
             corner.CornerRadius = UDim.new(0, 16)
             corner.Parent = frame
-
             local stroke = Instance.new("UIStroke")
             stroke.Color = Color3.fromRGB(0, 255, 200)
             stroke.Thickness = 2
             stroke.Transparency = 0.1
             stroke.Parent = frame
-
             local title = Instance.new("TextLabel")
             title.Size = UDim2.new(1, 0, 0, 50)
             title.Position = UDim2.new(0, 0, 0, 18)
@@ -121,7 +119,6 @@ local function main()
             title.Font = Enum.Font.GothamBold
             title.TextSize = 34
             title.Parent = frame
-
             local sub = Instance.new("TextLabel")
             sub.Size = UDim2.new(1, 0, 0, 24)
             sub.Position = UDim2.new(0, 0, 0, 66)
@@ -131,38 +128,27 @@ local function main()
             sub.Font = Enum.Font.GothamMedium
             sub.TextSize = 16
             sub.Parent = frame
-
             local barBg = Instance.new("Frame")
             barBg.Size = UDim2.new(1, -40, 0, 4)
             barBg.Position = UDim2.new(0, 20, 1, -22)
             barBg.BackgroundColor3 = Color3.fromRGB(30, 45, 55)
             barBg.BorderSizePixel = 0
             barBg.Parent = frame
-
             local barFill = Instance.new("Frame")
             barFill.Size = UDim2.new(0, 0, 1, 0)
             barFill.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
             barFill.BorderSizePixel = 0
             barFill.Parent = barBg
-
             local corner2 = Instance.new("UICorner")
             corner2.CornerRadius = UDim.new(0, 4)
             corner2.Parent = barBg
             local corner3 = Instance.new("UICorner")
             corner3.CornerRadius = UDim.new(0, 4)
             corner3.Parent = barFill
-
-            local tween = TweenService:Create(
-                barFill,
-                TweenInfo.new(SPLASH_DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { Size = UDim2.new(1, 0, 1, 0) }
-            )
+            local tween = TweenService:Create(barFill, TweenInfo.new(SPLASH_DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, 1, 0) })
             tween:Play()
-
             task.delay(SPLASH_DURATION + 0.15, function()
-                pcall(function()
-                    if gui and gui.Parent then gui:Destroy() end
-                end)
+                pcall(function() if gui and gui.Parent then gui:Destroy() end end)
             end)
         end)
     end
@@ -243,6 +229,14 @@ local function main()
         if not hum or hum.Health <= 0 then return false end
         return true
     end
+    local function inFOV(sp, mouse)
+        local dx = math.abs(sp.X - mouse.X)
+        local dy = math.abs(sp.Y - mouse.Y)
+        if Cfg.Aimbot.FOVShape == "Square" then
+            return math.max(dx, dy) <= Cfg.Aimbot.FOV
+        end
+        return math.sqrt(dx*dx + dy*dy) <= Cfg.Aimbot.FOV
+    end
     local function getTarget()
         local now = tick()
         local myRoot = getRoot()
@@ -256,7 +250,7 @@ local function main()
             cache.target = nil
         end
         local mouse = UIS:GetMouseLocation()
-        local best, bestDist = nil, Cfg.Aimbot.FOV
+        local best, bestDist = nil, math.huge
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr == LP or not plr.Character then continue end
             local part = plr.Character:FindFirstChild(Cfg.Aimbot.Part)
@@ -266,6 +260,7 @@ local function main()
             if myRoot and (part.Position - myRoot.Position).Magnitude > Cfg.Aimbot.MaxDistance then continue end
             local sp, on = Camera:WorldToViewportPoint(part.Position)
             if not on then continue end
+            if not inFOV(sp, mouse) then continue end
             local d = (Vector2.new(sp.X, sp.Y) - mouse).Magnitude
             if d < bestDist then bestDist = d best = part end
         end
@@ -521,6 +516,7 @@ local function main()
     end
 
     local fovCircle = nil
+    local fovSquare = nil
     if HAS_DRAWING then
         fovCircle = Drawing.new("Circle")
         fovCircle.Thickness = 1
@@ -529,17 +525,134 @@ local function main()
         fovCircle.NumSides = 64
         fovCircle.Radius = Cfg.Aimbot.FOV
         fovCircle.Visible = false
+        fovSquare = Drawing.new("Square")
+        fovSquare.Color = Color3.fromRGB(0, 255, 200)
+        fovSquare.Thickness = 1
+        fovSquare.Filled = false
+        fovSquare.Visible = false
     end
 
     RunService.RenderStepped:Connect(function()
         if not fovCircle then return end
         if Stealth.Active or not (Cfg.Aimbot.ShowFOV and Cfg.Aimbot.Enabled) then
             fovCircle.Visible = false
+            fovSquare.Visible = false
             return
         end
-        fovCircle.Position = UIS:GetMouseLocation()
-        fovCircle.Radius = aspect(Cfg.Aimbot.FOV)
-        fovCircle.Visible = true
+        local mouse = UIS:GetMouseLocation()
+        local r = aspect(Cfg.Aimbot.FOV)
+        if Cfg.Aimbot.FOVShape == "Square" then
+            fovCircle.Visible = false
+            fovSquare.Position = Vector2.new(mouse.X - r, mouse.Y - r)
+            fovSquare.Size = Vector2.new(r * 2, r * 2)
+            fovSquare.Visible = true
+        else
+            fovSquare.Visible = false
+            fovCircle.Position = mouse
+            fovCircle.Radius = r
+            fovCircle.Visible = true
+        end
+    end)
+
+    local radarGui = nil
+    local radarDots = {}
+    local function buildRadar()
+        if radarGui then radarGui:Destroy() radarGui = nil end
+        radarDots = {}
+        if not Cfg.Radar.Enabled then return end
+        local parent = LP:FindFirstChild("PlayerGui")
+        if not parent then return end
+        radarGui = Instance.new("ScreenGui")
+        radarGui.Name = "dozaRadar"
+        radarGui.IgnoreGuiInset = true
+        radarGui.ResetOnSpawn = false
+        radarGui.DisplayOrder = 999997
+        radarGui.Parent = parent
+        local frame = Instance.new("Frame")
+        frame.Size = UDim2.new(0, Cfg.Radar.Size, 0, Cfg.Radar.Size)
+        frame.Position = UDim2.new(1, -Cfg.Radar.Size - 20, 1, -Cfg.Radar.Size - 20)
+        frame.BackgroundColor3 = Color3.fromRGB(12, 18, 24)
+        frame.BackgroundTransparency = 0.25
+        frame.BorderSizePixel = 0
+        frame.Parent = radarGui
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 8)
+        corner.Parent = frame
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(0, 255, 200)
+        stroke.Thickness = 1
+        stroke.Transparency = 0.3
+        stroke.Parent = frame
+        local center = Instance.new("Frame")
+        center.Size = UDim2.new(0, 4, 0, 4)
+        center.Position = UDim2.new(0.5, -2, 0.5, -2)
+        center.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
+        center.BorderSizePixel = 0
+        center.Parent = frame
+        local cc = Instance.new("UICorner")
+        cc.CornerRadius = UDim.new(1, 0)
+        cc.Parent = center
+    end
+
+    task.spawn(function()
+        local parent = nil
+        for _ = 1, 50 do
+            parent = LP:FindFirstChild("PlayerGui")
+            if parent then break end
+            task.wait(0.1)
+        end
+        if Cfg.Radar.Enabled then buildRadar() end
+    end)
+
+    RunService.RenderStepped:Connect(function()
+        if not radarGui then return end
+        radarGui.Enabled = not Stealth.Active and Cfg.Radar.Enabled
+        if not radarGui.Enabled then return end
+        local frame = radarGui:FindFirstChildOfClass("Frame")
+        if not frame then return end
+        local size = Cfg.Radar.Size
+        local scale = Cfg.Radar.Scale
+        local myRoot = getRoot()
+        if not myRoot then return end
+        local myPos = myRoot.Position
+        local myLook = Camera.CFrame.LookVector
+        local myYaw = math.atan2(-myLook.X, -myLook.Z)
+        local used = {}
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr == LP or not plr.Character then continue end
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then continue end
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then continue end
+            local rel = hrp.Position - myPos
+            local rx = rel.X * math.cos(myYaw) - rel.Z * math.sin(myYaw)
+            local rz = rel.X * math.sin(myYaw) + rel.Z * math.cos(myYaw)
+            local px = frame.AbsolutePosition.X + size / 2 + rx * scale
+            local py = frame.AbsolutePosition.Y + size / 2 + rz * scale
+            if px < frame.AbsolutePosition.X or px > frame.AbsolutePosition.X + size then continue end
+            if py < frame.AbsolutePosition.Y or py > frame.AbsolutePosition.Y + size then continue end
+            if not radarDots[plr] then
+                local dot = Instance.new("Frame")
+                dot.Size = UDim2.new(0, 6, 0, 6)
+                dot.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+                dot.BorderSizePixel = 0
+                dot.Parent = frame
+                local dc = Instance.new("UICorner")
+                dc.CornerRadius = UDim.new(1, 0)
+                dc.Parent = dot
+                radarDots[plr] = dot
+            end
+            local dot = radarDots[plr]
+            dot.Position = UDim2.new(0, px - frame.AbsolutePosition.X - 3, 0, py - frame.AbsolutePosition.Y - 3)
+            dot.Visible = true
+            used[plr] = true
+        end
+        for plr, dot in pairs(radarDots) do
+            if not used[plr] then
+                if dot then dot:Destroy() end
+                radarDots[plr] = nil
+            end
+        end
     end)
 
     local crossGui = nil
@@ -717,6 +830,9 @@ local function main()
         if Cfg.Aimbot.Part and not table.find(AIM_PARTS, Cfg.Aimbot.Part) then
             Cfg.Aimbot.Part = "Head"
         end
+        if Cfg.Aimbot.FOVShape and not table.find(FOV_SHAPES, Cfg.Aimbot.FOVShape) then
+            Cfg.Aimbot.FOVShape = "Circle"
+        end
         if Cfg.Tracers.ColorIdx then
             Cfg.Tracers.ColorIdx = math.clamp(Cfg.Tracers.ColorIdx, 1, #TRACER_COLORS)
         end
@@ -726,6 +842,7 @@ local function main()
         task.wait(1)
         loadConfig()
         if Cfg.Crosshair.Enabled then buildCrosshair() end
+        if Cfg.Radar.Enabled then buildRadar() end
     end)
 
     local function serverHop()
@@ -753,12 +870,12 @@ local function main()
         collapsed = false, scroll = 0,
         sections = {
             { title = "Movement", startIdx = 1, endIdx = 4 },
-            { title = "Aimbot", startIdx = 5, endIdx = 13 },
-            { title = "Visuals", startIdx = 14, endIdx = 19 },
-            { title = "Fling", startIdx = 20, endIdx = 22 },
-            { title = "Misc", startIdx = 23, endIdx = 30 },
-            { title = "Stealth", startIdx = 31, endIdx = 32 },
-            { title = "Extra", startIdx = 33, endIdx = 43 },
+            { title = "Aimbot", startIdx = 5, endIdx = 14 },
+            { title = "Visuals", startIdx = 15, endIdx = 20 },
+            { title = "Fling", startIdx = 21, endIdx = 23 },
+            { title = "Misc", startIdx = 24, endIdx = 31 },
+            { title = "Stealth", startIdx = 32, endIdx = 33 },
+            { title = "Extra", startIdx = 34, endIdx = 48 },
         },
         items = {
             { type = "toggle", label = "Fly (F)", get = function() return Cfg.Fly.Enabled end, toggle = function() Cfg.Fly.Enabled = not Cfg.Fly.Enabled end },
@@ -775,6 +892,11 @@ local function main()
                 local idx = 1
                 for i, v in ipairs(AIM_PARTS) do if v == Cfg.Aimbot.Part then idx = i break end end
                 Cfg.Aimbot.Part = AIM_PARTS[(idx % #AIM_PARTS) + 1]
+            end },
+            { type = "cycle", label = "FOV Shape", get = function() return Cfg.Aimbot.FOVShape end, cycle = function()
+                local idx = 1
+                for i, v in ipairs(FOV_SHAPES) do if v == Cfg.Aimbot.FOVShape then idx = i break end end
+                Cfg.Aimbot.FOVShape = FOV_SHAPES[(idx % #FOV_SHAPES) + 1]
             end },
             { type = "toggle", label = "Aimbot FOV", get = function() return Cfg.Aimbot.ShowFOV end, toggle = function() Cfg.Aimbot.ShowFOV = not Cfg.Aimbot.ShowFOV end },
             { type = "toggle", label = "Infinite Jump", get = function() return Cfg.InfiniteJump.Enabled end, toggle = function() Cfg.InfiniteJump.Enabled = not Cfg.InfiniteJump.Enabled end },
@@ -817,6 +939,10 @@ local function main()
             { type = "toggle", label = "Auto Strafe (M)", get = function() return Cfg.AutoStrafe.Enabled end, toggle = function() Cfg.AutoStrafe.Enabled = not Cfg.AutoStrafe.Enabled end },
             { type = "toggle", label = "Crosshair (X)", get = function() return Cfg.Crosshair.Enabled end, toggle = function() Cfg.Crosshair.Enabled = not Cfg.Crosshair.Enabled buildCrosshair() end },
             { type = "slider", label = "Crosshair Size", get = function() return Cfg.Crosshair.Size end, set = function(v) Cfg.Crosshair.Size = v end, min = 8, max = 128, step = 2 },
+            { type = "toggle", label = "Radar", get = function() return Cfg.Radar.Enabled end, toggle = function() Cfg.Radar.Enabled = not Cfg.Radar.Enabled buildRadar() end },
+            { type = "slider", label = "Radar Size", get = function() return Cfg.Radar.Size end, set = function(v) Cfg.Radar.Size = v end, min = 80, max = 300, step = 10 },
+            { type = "toggle", label = "Draggable Menu", get = function() return Cfg.Menu.Draggable end, toggle = function() Cfg.Menu.Draggable = not Cfg.Menu.Draggable end },
+            { type = "toggle", label = "Keybind List", get = function() return Cfg.Menu.KeybindList end, toggle = function() Cfg.Menu.KeybindList = not Cfg.Menu.KeybindList end },
             { type = "button", label = "Save Config", action = function() saveConfig() end },
             { type = "button", label = "Load Config", action = function() loadConfig() end },
             { type = "button", label = "Server Hop", action = function() serverHop() end },
@@ -827,7 +953,7 @@ local function main()
     local rows = {}
     local secLabels = {}
     local bg, border, title, subtitle, shadow, shadowSoft, acc1, acc2, acc3, collapse, hover
-    local watermark, fpsText, pingText, plText
+    local watermark, fpsText, pingText, plText, keybindText
     local scrollBarTrack, scrollBarThumb
 
     local function createUI()
@@ -888,6 +1014,12 @@ local function main()
         scrollBarThumb.Filled = true
         scrollBarThumb.Transparency = 0.85
         scrollBarThumb.Visible = false
+        keybindText = Drawing.new("Text")
+        keybindText.Size = 12
+        keybindText.Color = Color3.fromRGB(180, 220, 230)
+        keybindText.Outline = true
+        keybindText.Text = "F=Fly V=Noclip U=Aimbot J=InfJump G=Fling B=Box N=BH M=Strafe X=Cross P=Panic H=Menu"
+        keybindText.Visible = false
         for i, item in ipairs(Menu.items) do
             local r = {}
             r.label = Drawing.new("Text")
@@ -961,7 +1093,7 @@ local function main()
     end
 
     local function hideAll()
-        local objs = {shadow, shadowSoft, bg, acc1, acc2, acc3, border, title, subtitle, collapse, hover, watermark, fpsText, pingText, plText, fovCircle, scrollBarTrack, scrollBarThumb}
+        local objs = {shadow, shadowSoft, bg, acc1, acc2, acc3, border, title, subtitle, collapse, hover, watermark, fpsText, pingText, plText, keybindText, fovCircle, fovSquare, scrollBarTrack, scrollBarThumb}
         for _, o in ipairs(objs) do if o then o.Visible = false end end
         for _, r in pairs(rows) do
             if r.label then r.label.Visible = false end
@@ -1107,6 +1239,9 @@ local function main()
         end
     end)
 
+    local dragMenu = false
+    local dragOffsetX, dragOffsetY = 0, 0
+
     if HAS_DRAWING then
         local frame = 0
         RunService.RenderStepped:Connect(function()
@@ -1119,6 +1254,8 @@ local function main()
             if frame % 2 ~= 0 then return end
             local w = aspect(Menu.width)
             local vh = visibleH()
+            local topClip = Menu.y + Menu.titleH
+            local botClip = Menu.y + vh
             shadowSoft.Position = Vector2.new(Menu.x + 2, Menu.y + 2)
             shadowSoft.Size = Vector2.new(w, vh)
             shadowSoft.Visible = true
@@ -1147,6 +1284,12 @@ local function main()
             collapse.Position = Vector2.new(Menu.x + w - 24, Menu.y + 10)
             collapse.Text = Menu.collapsed and "+" or "−"
             collapse.Visible = true
+            if Cfg.Menu.KeybindList then
+                keybindText.Position = Vector2.new(Menu.x, Menu.y + vh + 6)
+                keybindText.Visible = true
+            else
+                keybindText.Visible = false
+            end
             if Menu.collapsed then
                 for _, r in pairs(rows) do
                     r.label.Visible = false
@@ -1163,8 +1306,6 @@ local function main()
                 return
             end
             local y = Menu.y + Menu.titleH + Menu.scroll
-            local topClip = Menu.y + Menu.titleH
-            local botClip = Menu.y + vh
             for si, sec in ipairs(Menu.sections) do
                 if y + Menu.sectionH > topClip and y < botClip then
                     secLabels[si].Position = Vector2.new(Menu.x + 12, y + 3)
@@ -1314,6 +1455,12 @@ local function main()
                 Menu.collapsed = not Menu.collapsed
                 return
             end
+            if Cfg.Menu.Draggable and inRect(m, Menu.x, Menu.y, w - 24, Menu.titleH) then
+                dragMenu = true
+                dragOffsetX = m.X - Menu.x
+                dragOffsetY = m.Y - Menu.y
+                return
+            end
             if Menu.collapsed then return end
             if m.Y < Menu.y + Menu.titleH or m.Y > Menu.y + vh then return end
             if contentH() > vh and inRect(m, Menu.x + w - 10, Menu.y + Menu.titleH, 10, vh - Menu.titleH) then
@@ -1351,6 +1498,12 @@ local function main()
         UIS.InputChanged:Connect(function(input, processed)
             if processed or Stealth.Active then return end
             if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+            if dragMenu then
+                local m = UIS:GetMouseLocation()
+                Menu.x = m.X - dragOffsetX
+                Menu.y = m.Y - dragOffsetY
+                return
+            end
             if scrollDrag then
                 local m = UIS:GetMouseLocation()
                 local trackY = Menu.y + Menu.titleH
@@ -1377,6 +1530,7 @@ local function main()
                 dragging = nil
                 scrollDrag = nil
                 scrollTouch = nil
+                dragMenu = false
             end
         end)
     end
