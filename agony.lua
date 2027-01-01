@@ -4,6 +4,7 @@ local UIS = game:GetService("UserInputService")
 local Workspace = workspace
 local Stats = game:GetService("Stats")
 local VUser = game:GetService("VirtualUser")
+local Lighting = game:GetService("Lighting")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
@@ -92,11 +93,6 @@ local function main()
         end
         return v * aspectMul * resMul * Cfg.AspectRatio.Scale
     end
-    local function screenToWorldAspect(dx, dy)
-        local vp = getVP()
-        local s = aspect(1)
-        return dx / vp.X * 1920 / s, dy / vp.Y * 1080 / s
-    end
 
     local function showSplash()
         task.spawn(function()
@@ -118,105 +114,104 @@ local function main()
             local bg = Instance.new("Frame")
             bg.Size = UDim2.new(1, 0, 1, 0)
             bg.BackgroundColor3 = Color3.fromRGB(6, 10, 16)
-            bg.BackgroundTransparency = 0.55
+            bg.BackgroundTransparency = 0.35
             bg.BorderSizePixel = 0
             bg.Parent = gui
 
             local drone = Instance.new("Frame")
-            drone.Size = UDim2.new(0, 140, 0, 90)
+            drone.Size = UDim2.new(0, 120, 0, 70)
             drone.AnchorPoint = Vector2.new(0.5, 0.5)
-            drone.Position = UDim2.new(0.5, 0, -0.25, 0)
+            drone.Position = UDim2.new(0.5, 0, -0.2, 0)
             drone.BackgroundTransparency = 1
             drone.Parent = bg
 
             local body = Instance.new("Frame")
-            body.Size = UDim2.new(0, 76, 0, 36)
+            body.Size = UDim2.new(0, 64, 0, 34)
             body.AnchorPoint = Vector2.new(0.5, 0.5)
-            body.Position = UDim2.new(0.5, 0, 0.55, 0)
-            body.BackgroundColor3 = Color3.fromRGB(26, 32, 44)
+            body.Position = UDim2.new(0.5, 0, 0.5, 0)
+            body.BackgroundColor3 = Color3.fromRGB(28, 34, 46)
             body.BorderSizePixel = 0
             body.Parent = drone
-            local bcorner = Instance.new("UICorner")
-            bcorner.CornerRadius = UDim.new(0, 10)
-            bcorner.Parent = body
-            local bstroke = Instance.new("UIStroke")
-            bstroke.Color = Color3.fromRGB(0, 255, 200)
-            bstroke.Thickness = 2
-            bstroke.Transparency = 0.2
-            bstroke.Parent = body
+            local bodyCorner = Instance.new("UICorner")
+            bodyCorner.CornerRadius = UDim.new(0, 8)
+            bodyCorner.Parent = body
+            local bodyStroke = Instance.new("UIStroke")
+            bodyStroke.Color = Color3.fromRGB(0, 255, 200)
+            bodyStroke.Thickness = 1.5
+            bodyStroke.Transparency = 0.25
+            bodyStroke.Parent = body
 
-            local top = Instance.new("Frame")
-            top.Size = UDim2.new(0, 46, 0, 7)
-            top.AnchorPoint = Vector2.new(0.5, 0.5)
-            top.Position = UDim2.new(0.5, 0, 0, 0)
-            top.BackgroundColor3 = Color3.fromRGB(42, 52, 70)
-            top.BorderSizePixel = 0
-            top.Parent = body
-            local tcorner = Instance.new("UICorner")
-            tcorner.CornerRadius = UDim.new(0, 3)
-            tcorner.Parent = top
-
-            local head = Instance.new("Frame")
-            head.Size = UDim2.new(0, 24, 0, 24)
-            head.AnchorPoint = Vector2.new(0.5, 0.5)
-            head.Position = UDim2.new(0.5, 0, 0.62, 0)
-            head.BackgroundColor3 = Color3.fromRGB(12, 16, 24)
-            head.BorderSizePixel = 0
-            head.Parent = body
-            local hcorner = Instance.new("UICorner")
-            hcorner.CornerRadius = UDim.new(1, 0)
-            hcorner.Parent = head
-            local hstroke = Instance.new("UIStroke")
-            hstroke.Color = Color3.fromRGB(0, 200, 255)
-            hstroke.Thickness = 1.5
-            hstroke.Parent = head
+            local topPlate = Instance.new("Frame")
+            topPlate.Size = UDim2.new(0, 44, 0, 6)
+            topPlate.AnchorPoint = Vector2.new(0.5, 0.5)
+            topPlate.Position = UDim2.new(0.5, 0, 0, 0)
+            topPlate.BackgroundColor3 = Color3.fromRGB(40, 48, 62)
+            topPlate.BorderSizePixel = 0
+            topPlate.Parent = body
+            local tpCorner = Instance.new("UICorner")
+            tpCorner.CornerRadius = UDim.new(0, 3)
+            tpCorner.Parent = topPlate
 
             local lens = Instance.new("Frame")
-            lens.Size = UDim2.new(0, 12, 0, 12)
+            lens.Size = UDim2.new(0, 18, 0, 18)
             lens.AnchorPoint = Vector2.new(0.5, 0.5)
             lens.Position = UDim2.new(0.5, 0, 0.5, 0)
-            lens.BackgroundColor3 = Color3.fromRGB(255, 55, 55)
+            lens.BackgroundColor3 = Color3.fromRGB(10, 14, 20)
             lens.BorderSizePixel = 0
-            lens.Parent = head
-            local lcorner = Instance.new("UICorner")
-            lcorner.CornerRadius = UDim.new(1, 0)
-            lcorner.Parent = lens
+            lens.Parent = body
+            local lensCorner = Instance.new("UICorner")
+            lensCorner.CornerRadius = UDim.new(1, 0)
+            lensCorner.Parent = lens
+            local lensStroke = Instance.new("UIStroke")
+            lensStroke.Color = Color3.fromRGB(0, 200, 255)
+            lensStroke.Thickness = 1.5
+            lensStroke.Parent = lens
+
+            local eyeGlow = Instance.new("Frame")
+            eyeGlow.Size = UDim2.new(0, 8, 0, 8)
+            eyeGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+            eyeGlow.Position = UDim2.new(0.5, 0, 0.5, 0)
+            eyeGlow.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
+            eyeGlow.BorderSizePixel = 0
+            eyeGlow.Parent = lens
+            local egCorner = Instance.new("UICorner")
+            egCorner.CornerRadius = UDim.new(1, 0)
+            egCorner.Parent = eyeGlow
 
             local led = Instance.new("Frame")
             led.Size = UDim2.new(0, 4, 0, 4)
             led.AnchorPoint = Vector2.new(0.5, 0.5)
-            led.Position = UDim2.new(0, 9, 0.5, 0)
-            led.BackgroundColor3 = Color3.fromRGB(255, 230, 80)
+            led.Position = UDim2.new(0, 8, 0.5, 0)
+            led.BackgroundColor3 = Color3.fromRGB(255, 220, 80)
             led.BorderSizePixel = 0
             led.Parent = body
-            local ledc = Instance.new("UICorner")
-            ledc.CornerRadius = UDim.new(1, 0)
-            ledc.Parent = led
+            local ledCorner = Instance.new("UICorner")
+            ledCorner.CornerRadius = UDim.new(1, 0)
+            ledCorner.Parent = led
 
-            local armDefs = {
-                { pos = UDim2.new(0, -26, 0, -10), rot = 45 },
-                { pos = UDim2.new(1, -26, 0, -10), rot = 135 },
-                { pos = UDim2.new(0, -26, 1, -10), rot = 315 },
-                { pos = UDim2.new(1, -26, 1, -10), rot = 225 },
-            }
             local rotors = {}
-            for i, d in ipairs(armDefs) do
+            local armPositions = {
+                { UDim2.new(0, -18, 0, -10) },
+                { UDim2.new(1, -14, 0, -10) },
+                { UDim2.new(0, -18, 1, -10) },
+                { UDim2.new(1, -14, 1, -10) },
+            }
+            for i = 1, 4 do
                 local arm = Instance.new("Frame")
-                arm.Size = UDim2.new(0, 26, 0, 4)
+                arm.Size = UDim2.new(0, 22, 0, 4)
                 arm.AnchorPoint = Vector2.new(0.5, 0.5)
-                arm.Position = d.pos
+                arm.Position = armPositions[i][1]
                 arm.BackgroundColor3 = Color3.fromRGB(50, 60, 80)
                 arm.BorderSizePixel = 0
-                arm.Rotation = d.rot
                 arm.Parent = drone
                 local ac = Instance.new("UICorner")
                 ac.CornerRadius = UDim.new(0, 2)
                 ac.Parent = arm
 
                 local rotor = Instance.new("Frame")
-                rotor.Size = UDim2.new(0, 30, 0, 5)
+                rotor.Size = UDim2.new(0, 26, 0, 6)
                 rotor.AnchorPoint = Vector2.new(0.5, 0.5)
-                rotor.Position = d.pos
+                rotor.Position = arm.Position
                 rotor.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
                 rotor.BackgroundTransparency = 0.35
                 rotor.BorderSizePixel = 0
@@ -228,9 +223,9 @@ local function main()
             end
 
             local shadow = Instance.new("Frame")
-            shadow.Size = UDim2.new(0, 70, 0, 10)
+            shadow.Size = UDim2.new(0, 90, 0, 14)
             shadow.AnchorPoint = Vector2.new(0.5, 0.5)
-            shadow.Position = UDim2.new(0.5, 0, 0.82, 0)
+            shadow.Position = UDim2.new(0.5, 0, 0.8, 0)
             shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
             shadow.BackgroundTransparency = 0.7
             shadow.BorderSizePixel = 0
@@ -239,45 +234,47 @@ local function main()
             sc.CornerRadius = UDim.new(1, 0)
             sc.Parent = shadow
 
-            local spinning = true
+            local rotorSpinning = true
             task.spawn(function()
-                while spinning do
+                while rotorSpinning do
                     for i, r in ipairs(rotors) do
                         if r and r.Parent then
-                            r.Size = (i % 2 == 0) and UDim2.new(0, 30, 0, 3) or UDim2.new(0, 30, 0, 5)
+                            r.Size = (i % 2 == 0) and UDim2.new(0, 26, 0, 4) or UDim2.new(0, 26, 0, 6)
                         end
                     end
-                    task.wait(0.04)
+                    task.wait(0.05)
                 end
             end)
 
             task.spawn(function()
-                while spinning do
+                while rotorSpinning do
                     if led and led.Parent then
                         led.BackgroundTransparency = (led.BackgroundTransparency == 0) and 1 or 0
                     end
-                    task.wait(0.3)
+                    task.wait(0.35)
                 end
             end)
 
+            local targetY = 0.55
+            local fallTime = SPLASH_DURATION
             local startT = tick()
             task.spawn(function()
                 while true do
                     local elapsed = tick() - startT
-                    local t = math.clamp(elapsed / SPLASH_DURATION, 0, 1)
+                    local t = math.clamp(elapsed / fallTime, 0, 1)
                     local eased = t * t * (3 - 2 * t)
-                    local wob = math.sin(elapsed * 8) * 0.004 * (1 - t)
-                    drone.Position = UDim2.new(0.5 + wob, 0, -0.25 + 1.05 * eased, 0)
-                    drone.Rotation = math.sin(elapsed * 4) * 3 * (1 - t)
-                    shadow.Size = UDim2.new(0, 40 + 40 * eased, 0, 6 + 6 * eased)
-                    shadow.BackgroundTransparency = 0.7 + 0.2 * (1 - eased)
+                    local wobble = math.sin(elapsed * 12) * 0.004 * (1 - t)
+                    drone.Position = UDim2.new(0.5 + wobble, 0, -0.2 + (targetY + 0.2) * eased, 0)
+                    drone.Rotation = math.sin(elapsed * 6) * 3 * (1 - t)
+                    shadow.Size = UDim2.new(0, 40 + 60 * eased, 0, 6 + 10 * eased)
+                    shadow.BackgroundTransparency = 0.7 + 0.25 * (1 - eased)
                     if t >= 1 then break end
                     task.wait(0.016)
                 end
             end)
 
             task.delay(SPLASH_DURATION, function()
-                spinning = false
+                rotorSpinning = false
                 local bx, by = drone.Position.X, drone.Position.Y
                 drone.Visible = false
                 shadow.Visible = false
@@ -287,46 +284,48 @@ local function main()
                 flash.Size = UDim2.new(0, 0, 0, 0)
                 flash.AnchorPoint = Vector2.new(0.5, 0.5)
                 flash.Position = UDim2.new(bx, 0, by, 0)
-                flash.BackgroundColor3 = Color3.fromRGB(255, 255, 230)
+                flash.BackgroundColor3 = Color3.fromRGB(255, 255, 220)
                 flash.BorderSizePixel = 0
                 flash.Parent = bg
                 local fc = Instance.new("UICorner")
                 fc.CornerRadius = UDim.new(1, 0)
                 fc.Parent = flash
 
-                local r1 = Instance.new("Frame")
-                r1.Size = UDim2.new(0, 8, 0, 8)
-                r1.AnchorPoint = Vector2.new(0.5, 0.5)
-                r1.Position = UDim2.new(bx, 0, by, 0)
-                r1.BackgroundColor3 = Color3.fromRGB(255, 150, 60)
-                r1.BackgroundTransparency = 0.2
-                r1.BorderSizePixel = 0
-                r1.Parent = bg
+                local ring1 = Instance.new("Frame")
+                ring1.Size = UDim2.new(0, 10, 0, 10)
+                ring1.AnchorPoint = Vector2.new(0.5, 0.5)
+                ring1.Position = UDim2.new(bx, 0, by, 0)
+                ring1.BackgroundColor3 = Color3.fromRGB(255, 140, 60)
+                ring1.BackgroundTransparency = 0.2
+                ring1.BorderSizePixel = 0
+                ring1.Parent = bg
                 local r1c = Instance.new("UICorner")
                 r1c.CornerRadius = UDim.new(1, 0)
-                r1c.Parent = r1
+                r1c.Parent = ring1
 
-                local r2 = Instance.new("Frame")
-                r2.Size = UDim2.new(0, 8, 0, 8)
-                r2.AnchorPoint = Vector2.new(0.5, 0.5)
-                r2.Position = UDim2.new(bx, 0, by, 0)
-                r2.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
-                r2.BackgroundTransparency = 0.35
-                r2.BorderSizePixel = 0
-                r2.Parent = bg
+                local ring2 = Instance.new("Frame")
+                ring2.Size = UDim2.new(0, 10, 0, 10)
+                ring2.AnchorPoint = Vector2.new(0.5, 0.5)
+                ring2.Position = UDim2.new(bx, 0, by, 0)
+                ring2.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
+                ring2.BackgroundTransparency = 0.35
+                ring2.BorderSizePixel = 0
+                ring2.Parent = bg
                 local r2c = Instance.new("UICorner")
                 r2c.CornerRadius = UDim.new(1, 0)
-                r2c.Parent = r2
+                r2c.Parent = ring2
 
                 TweenService:Create(flash, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                     Size = UDim2.new(0, 200, 0, 200),
                     BackgroundTransparency = 1,
                 }):Play()
-                TweenService:Create(r1, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+
+                TweenService:Create(ring1, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                     Size = UDim2.new(0, 220, 0, 220),
                     BackgroundTransparency = 1,
                 }):Play()
-                TweenService:Create(r2, TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+
+                TweenService:Create(ring2, TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                     Size = UDim2.new(0, 320, 0, 320),
                     BackgroundTransparency = 1,
                 }):Play()
@@ -342,17 +341,19 @@ local function main()
                     local pc = Instance.new("UICorner")
                     pc.CornerRadius = UDim.new(1, 0)
                     pc.Parent = p
-                    local ang = math.random() * math.pi * 2
+                    local angle = math.random() * math.pi * 2
                     local dist = 60 + math.random() * 120
                     TweenService:Create(p, TweenInfo.new(0.5 + math.random() * 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                        Position = UDim2.new(bx + math.cos(ang) * dist / 1920, 0, by + math.sin(ang) * dist / 1080, 0),
+                        Position = UDim2.new(bx + math.cos(angle) * dist / 1920, 0, by + math.sin(angle) * dist / 1080, 0),
                         BackgroundTransparency = 1,
                         Size = UDim2.new(0, 0, 0, 0),
                     }):Play()
                 end
 
                 task.delay(0.7, function()
-                    pcall(function() if gui and gui.Parent then gui:Destroy() end end)
+                    pcall(function()
+                        if gui and gui.Parent then gui:Destroy() end
+                    end)
                 end)
             end)
         end)
