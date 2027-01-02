@@ -94,6 +94,7 @@ local function main()
         return v * aspectMul * resMul * Cfg.AspectRatio.Scale
     end
 
+    -- ========== DRONE SPLASH (обновлённый) ==========
     local function showSplash()
         task.spawn(function()
             local parent = nil
@@ -114,20 +115,21 @@ local function main()
             local bg = Instance.new("Frame")
             bg.Size = UDim2.new(1, 0, 1, 0)
             bg.BackgroundColor3 = Color3.fromRGB(6, 10, 16)
-            bg.BackgroundTransparency = 1
+            bg.BackgroundTransparency = 0.15
             bg.BorderSizePixel = 0
             bg.Parent = gui
 
+            -- Корпус дрона
             local drone = Instance.new("Frame")
-            drone.Size = UDim2.new(0, 70, 0, 70)
+            drone.Size = UDim2.new(0, 90, 0, 70)
             drone.AnchorPoint = Vector2.new(0.5, 0.5)
-            drone.Position = UDim2.new(0.5, 0, -0.15, 0)
+            drone.Position = UDim2.new(0.5, 0, -0.2, 0)
             drone.BackgroundColor3 = Color3.fromRGB(30, 40, 55)
             drone.BorderSizePixel = 0
             drone.Parent = bg
 
             local droneCorner = Instance.new("UICorner")
-            droneCorner.CornerRadius = UDim.new(0, 10)
+            droneCorner.CornerRadius = UDim.new(0, 12)
             droneCorner.Parent = drone
 
             local droneStroke = Instance.new("UIStroke")
@@ -135,29 +137,32 @@ local function main()
             droneStroke.Thickness = 2
             droneStroke.Parent = drone
 
-            local rotor1 = Instance.new("Frame")
-            rotor1.Size = UDim2.new(0, 16, 0, 6)
-            rotor1.Position = UDim2.new(0, -10, 0, -3)
-            rotor1.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
-            rotor1.BorderSizePixel = 0
-            rotor1.Parent = drone
-            local r1c = Instance.new("UICorner")
-            r1c.CornerRadius = UDim.new(1, 0)
-            r1c.Parent = rotor1
+            -- Винты (4 шт)
+            local function makeRotor(px, py)
+                local r = Instance.new("Frame")
+                r.Size = UDim2.new(0, 20, 0, 8)
+                r.AnchorPoint = Vector2.new(0.5, 0.5)
+                r.Position = UDim2.new(0, px, 0, py)
+                r.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
+                r.BorderSizePixel = 0
+                r.Parent = drone
+                local c = Instance.new("UICorner")
+                c.CornerRadius = UDim.new(1, 0)
+                c.Parent = r
+                return r
+            end
+            local rotors = {
+                makeRotor(-12, -8),
+                makeRotor(90 + 12, -8),
+                makeRotor(-12, 70 + 8),
+                makeRotor(90 + 12, 70 + 8),
+            }
 
-            local rotor2 = Instance.new("Frame")
-            rotor2.Size = UDim2.new(0, 16, 0, 6)
-            rotor2.Position = UDim2.new(1, -6, 0, -3)
-            rotor2.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
-            rotor2.BorderSizePixel = 0
-            rotor2.Parent = drone
-            local r2c = Instance.new("UICorner")
-            r2c.CornerRadius = UDim.new(1, 0)
-            r2c.Parent = rotor2
-
+            -- Глаз (камера)
             local eye = Instance.new("Frame")
-            eye.Size = UDim2.new(0, 14, 0, 14)
-            eye.Position = UDim2.new(0.5, -7, 0.5, -7)
+            eye.Size = UDim2.new(0, 22, 0, 22)
+            eye.AnchorPoint = Vector2.new(0.5, 0.5)
+            eye.Position = UDim2.new(0.5, 0, 0.42, 0)
             eye.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
             eye.BorderSizePixel = 0
             eye.Parent = drone
@@ -165,9 +170,22 @@ local function main()
             ec.CornerRadius = UDim.new(1, 0)
             ec.Parent = eye
 
+            local eyeGlow = Instance.new("Frame")
+            eyeGlow.Size = UDim2.new(0, 8, 0, 8)
+            eyeGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+            eyeGlow.Position = UDim2.new(0.5, 0, 0.42, 0)
+            eyeGlow.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            eyeGlow.BorderSizePixel = 0
+            eyeGlow.Parent = drone
+            local egc = Instance.new("UICorner")
+            egc.CornerRadius = UDim.new(1, 0)
+            egc.Parent = eyeGlow
+
+            -- Мигалка
             local light = Instance.new("Frame")
-            light.Size = UDim2.new(0, 8, 0, 8)
-            light.Position = UDim2.new(0.5, -4, 1, -6)
+            light.Size = UDim2.new(0, 10, 0, 10)
+            light.AnchorPoint = Vector2.new(0.5, 0.5)
+            light.Position = UDim2.new(0.5, 0, 1, -6)
             light.BackgroundColor3 = Color3.fromRGB(255, 220, 80)
             light.BorderSizePixel = 0
             light.Parent = drone
@@ -175,6 +193,7 @@ local function main()
             lc.CornerRadius = UDim.new(1, 0)
             lc.Parent = light
 
+            -- Анимация падения дрона
             local fallTween = TweenService:Create(
                 drone,
                 TweenInfo.new(SPLASH_DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
@@ -182,6 +201,19 @@ local function main()
             )
             fallTween:Play()
 
+            -- Вращение винтов
+            task.spawn(function()
+                local t = 0
+                while drone.Parent and drone.Visible do
+                    t += 0.1
+                    for i, r in ipairs(rotors) do
+                        r.Rotation = (t * 720 * (i % 2 == 0 and 1 or -1)) % 360
+                    end
+                    task.wait(0.03)
+                end
+            end)
+
+            -- Взрыв
             task.delay(SPLASH_DURATION, function()
                 local boom = Instance.new("Frame")
                 boom.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -210,15 +242,15 @@ local function main()
                 drone.Visible = false
 
                 TweenService:Create(boom, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Size = UDim2.new(0, 180, 0, 180),
+                    Size = UDim2.new(0, 220, 0, 220),
                     BackgroundTransparency = 1,
                 }):Play()
                 TweenService:Create(boom2, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Size = UDim2.new(0, 260, 0, 260),
+                    Size = UDim2.new(0, 320, 0, 320),
                     BackgroundTransparency = 1,
                 }):Play()
 
-                task.delay(0.55, function()
+                task.delay(0.6, function()
                     pcall(function()
                         if gui and gui.Parent then gui:Destroy() end
                     end)
